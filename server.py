@@ -76,8 +76,14 @@ SMTP_SSL_FLAG = os.environ.get("SMTP_SSL", _ssl_default) != "0"
 SMTP_PORT = int(os.environ.get("SMTP_PORT") or _smtp_cfg.get("port") or ("465" if SMTP_SSL_FLAG else "587"))
 MAIL_LOCAL_PORT = int(os.environ.get("MAIL_LOCAL_PORT", "8025"))
 DEV_EMAIL = os.environ.get("DEV_EMAIL", "1") != "0"
+# Brevo (ex-Sendinblue): отправка писем по HTTPS API. Нужна на хостингах вроде Render,
+# где исходящие SMTP-порты 25/465/587 заблокированы.
+BREVO_API_KEY = (os.environ.get("BREVO_API_KEY", "").strip() or str(_smtp_cfg.get("brevo_api_key", "")).strip())
+MAIL_SENDER_EMAIL = (os.environ.get("MAIL_SENDER_EMAIL", "").strip() or SMTP_FROM)
 
-if SMTP_HOST and SMTP_USER and SMTP_PASS:
+if BREVO_API_KEY:
+    MAIL_MODE = "brevo"
+elif SMTP_HOST and SMTP_USER and SMTP_PASS:
     MAIL_MODE = "smtp"
 else:
     if SMTP_HOST and not (SMTP_USER and SMTP_PASS):
@@ -281,7 +287,55 @@ def send_via_smtp(to_addr, subject, body):
             server.send_message(msg)
 
 
+def send_via_brevo(to_addr, subject, body):
+    """Отправка письма через HTTPS API Brevo (работает там, где SMTP-порты закрыты)."""
+    import urllib.error
+    import urllib.request
+
+    payload = json.dumps(
+        {
+            "sender": {"name": "42кулибяка42", "email": MAIL_SENDER_EMAIL},
+            "to": [{"email": to_addr}],
+            "subject": subject,
+            "textContent": body,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=payload,
+        method="POST",
+        headers={
+            "api-key": BREVO_API_KEY,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            if resp.status not in (200, 201, 202):
+                raise RuntimeError(f"Brevo HTTP {resp.status}")
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:400]
+        except Exception:  # noqa: BLE001
+            pass
+        raise RuntimeError(f"Brevo HTTP {exc.code}: {detail}") from exc
+
+
 async def deliver_email(to_addr, subject, body):
+    if MAIL_MODE == "brevo":
+        for attempt in range(2):
+            try:
+                await asyncio.to_thread(send_via_brevo, to_addr, subject, body)
+                return True
+            except Exception as exc:  # noqa: BLE001 — сеть/API Brevo
+                print(f"[mail] ошибка отправки (Brevo) {to_addr}: {exc}", flush=True)
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+        return False
     if MAIL_MODE == "smtp":
         for attempt in range(2):
             try:
@@ -297,8 +351,40 @@ async def deliver_email(to_addr, subject, body):
 
 
 def smtp_diag():
-    """Проверка подключения к SMTP без отправки письма (для диагностики на хостинге)."""
+    """Проверка настроек почты без отправки письма (для диагностики на хостинге)."""
     import socket
+
+    if MAIL_MODE == "brevo":
+        info = {"mode": "brevo", "api_key_len": len(BREVO_API_KEY), "sender": MAIL_SENDER_EMAIL}
+        try:
+            import urllib.error
+            import urllib.request
+
+            req = urllib.request.Request(
+                "https://api.brevo.com/v3/account",
+                headers={"api-key": BREVO_API_KEY, "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                acc = json.loads(resp.read().decode("utf-8"))
+            info["ok"] = True
+            info["account_email"] = acc.get("email")
+            plan = acc.get("plan")
+            info["plan"] = plan[0].get("type") if isinstance(plan, list) and plan else plan
+            senders = acc.get("senders")
+            if isinstance(senders, list):
+                info["senders"] = [s.get("email") for s in senders if isinstance(s, dict)]
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", "replace")[:300]
+            except Exception:  # noqa: BLE001
+                pass
+            info["ok"] = False
+            info["error"] = f"HTTP {exc.code}: {detail}"
+        except Exception as exc:  # noqa: BLE001
+            info["ok"] = False
+            info["error"] = f"{type(exc).__name__}: {exc}"
+        return info
 
     info = {
         "mode": MAIL_MODE,
@@ -1220,7 +1306,12 @@ async def main():
         ping_timeout=30,
         max_size=256 * 1024,
     ):
-        mode_text = {"smtp": f"SMTP {SMTP_HOST}", "local": f"локальная почта → http://localhost:{PORT}/mailbox", "disabled": "почта отключена"}[MAIL_MODE]
+        mode_text = {
+            "brevo": f"Brevo API (от {MAIL_SENDER_EMAIL})",
+            "smtp": f"SMTP {SMTP_HOST}",
+            "local": f"локальная почта → http://localhost:{PORT}/mailbox",
+            "disabled": "почта отключена",
+        }[MAIL_MODE]
         print(f"42кулибяка42 запущен: http://localhost:{PORT}  (порт {PORT}, слушаю {HOST}; почта: {mode_text})", flush=True)
         await asyncio.Future()
 
@@ -1230,16 +1321,18 @@ if __name__ == "__main__":
 
     if len(sys.argv) >= 3 and sys.argv[1] == "--test-mail":
         to_addr = sys.argv[2]
-        if MAIL_MODE != "smtp":
-            print("Почта не настроена: заполните smtp.json (host, user, pass) и повторите.", flush=True)
+        if MAIL_MODE not in ("smtp", "brevo"):
+            print("Почта не настроена: заполните smtp.json (host, user, pass) или BREVO_API_KEY и повторите.", flush=True)
             raise SystemExit(2)
         try:
-            send_via_smtp(
-                to_addr,
-                "Тест почты — 42кулибяка42",
-                "Это тестовое письмо от «42кулибяка42». Если вы его видите — отправка почты настроена.",
-            )
-            print(f"Письмо отправлено на {to_addr} (сервер {SMTP_HOST}:{SMTP_PORT})", flush=True)
+            subject = "Тест почты — 42кулибяка42"
+            body = "Это тестовое письмо от «42кулибяка42». Если вы его видите — отправка почты настроена."
+            if MAIL_MODE == "brevo":
+                send_via_brevo(to_addr, subject, body)
+                print(f"Письмо отправлено на {to_addr} (Brevo API, от {MAIL_SENDER_EMAIL})", flush=True)
+            else:
+                send_via_smtp(to_addr, subject, body)
+                print(f"Письмо отправлено на {to_addr} (сервер {SMTP_HOST}:{SMTP_PORT})", flush=True)
         except Exception as exc:  # noqa: BLE001
             print(f"Не удалось отправить письмо: {exc}", flush=True)
             raise SystemExit(1)
