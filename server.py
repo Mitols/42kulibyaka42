@@ -76,12 +76,15 @@ SMTP_SSL_FLAG = os.environ.get("SMTP_SSL", _ssl_default) != "0"
 SMTP_PORT = int(os.environ.get("SMTP_PORT") or _smtp_cfg.get("port") or ("465" if SMTP_SSL_FLAG else "587"))
 MAIL_LOCAL_PORT = int(os.environ.get("MAIL_LOCAL_PORT", "8025"))
 DEV_EMAIL = os.environ.get("DEV_EMAIL", "1") != "0"
-# Brevo (ex-Sendinblue): отправка писем по HTTPS API. Нужна на хостингах вроде Render,
-# где исходящие SMTP-порты 25/465/587 заблокированы.
+# Brevo (ex-Sendinblue) и SMTP2GO: отправка писем по HTTPS API. Нужны на хостингах
+# вроде Render, где исходящие SMTP-порты 25/465/587 заблокированы.
 BREVO_API_KEY = (os.environ.get("BREVO_API_KEY", "").strip() or str(_smtp_cfg.get("brevo_api_key", "")).strip())
+SMTP2GO_API_KEY = (os.environ.get("SMTP2GO_API_KEY", "").strip() or str(_smtp_cfg.get("smtp2go_api_key", "")).strip())
 MAIL_SENDER_EMAIL = (os.environ.get("MAIL_SENDER_EMAIL", "").strip() or SMTP_FROM)
 
-if BREVO_API_KEY:
+if SMTP2GO_API_KEY:
+    MAIL_MODE = "smtp2go"
+elif BREVO_API_KEY:
     MAIL_MODE = "brevo"
 elif SMTP_HOST and SMTP_USER and SMTP_PASS:
     MAIL_MODE = "smtp"
@@ -328,8 +331,57 @@ def send_via_brevo(to_addr, subject, body):
 LAST_MAIL_ERROR = ""
 
 
+def send_via_smtp2go(to_addr, subject, body):
+    """Отправка письма через HTTPS API SMTP2GO (free-тариф: 1000 писем в месяц)."""
+    import urllib.error
+    import urllib.request
+
+    payload = json.dumps(
+        {
+            "api_key": SMTP2GO_API_KEY,
+            "sender": MAIL_SENDER_EMAIL,
+            "to": [to_addr],
+            "subject": subject,
+            "text_body": body,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.smtp2go.com/v3/email/send",
+        data=payload,
+        method="POST",
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:400]
+        except Exception:  # noqa: BLE001
+            pass
+        raise RuntimeError(f"SMTP2GO HTTP {exc.code}: {detail}") from exc
+    result = data.get("data") if isinstance(data, dict) else None
+    if isinstance(result, dict) and int(result.get("succeeded", 0)) >= 1:
+        return data
+    raise RuntimeError(f"SMTP2GO: {json.dumps(data, ensure_ascii=False)[:400]}")
+
+
 async def deliver_email(to_addr, subject, body):
     global LAST_MAIL_ERROR
+    if MAIL_MODE == "smtp2go":
+        for attempt in range(2):
+            try:
+                await asyncio.to_thread(send_via_smtp2go, to_addr, subject, body)
+                LAST_MAIL_ERROR = ""
+                return True
+            except Exception as exc:  # noqa: BLE001 — сеть/API SMTP2GO
+                LAST_MAIL_ERROR = f"SMTP2GO: {exc}"
+                print(f"[mail] ошибка отправки (SMTP2GO) {to_addr}: {exc}", flush=True)
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+        return False
     if MAIL_MODE == "brevo":
         for attempt in range(2):
             try:
@@ -380,6 +432,11 @@ def db_diag():
 def smtp_diag():
     """Проверка настроек почты без отправки письма (для диагностики на хостинге)."""
     import socket
+
+    if MAIL_MODE == "smtp2go":
+        info = {"mode": "smtp2go", "api_key_len": len(SMTP2GO_API_KEY), "sender": MAIL_SENDER_EMAIL,
+                "db": db_diag(), "last_mail_error": LAST_MAIL_ERROR, "ok": bool(SMTP2GO_API_KEY)}
+        return info
 
     if MAIL_MODE == "brevo":
         info = {"mode": "brevo", "api_key_len": len(BREVO_API_KEY), "sender": MAIL_SENDER_EMAIL,
@@ -1338,6 +1395,7 @@ async def main():
     ):
         mode_text = {
             "brevo": f"Brevo API (от {MAIL_SENDER_EMAIL})",
+            "smtp2go": f"SMTP2GO API (от {MAIL_SENDER_EMAIL})",
             "smtp": f"SMTP {SMTP_HOST}",
             "local": f"локальная почта → http://localhost:{PORT}/mailbox",
             "disabled": "почта отключена",
@@ -1351,13 +1409,16 @@ if __name__ == "__main__":
 
     if len(sys.argv) >= 3 and sys.argv[1] == "--test-mail":
         to_addr = sys.argv[2]
-        if MAIL_MODE not in ("smtp", "brevo"):
-            print("Почта не настроена: заполните smtp.json (host, user, pass) или BREVO_API_KEY и повторите.", flush=True)
+        if MAIL_MODE not in ("smtp", "brevo", "smtp2go"):
+            print("Почта не настроена: заполните smtp.json (host, user, pass) или BREVO_API_KEY / SMTP2GO_API_KEY и повторите.", flush=True)
             raise SystemExit(2)
         try:
             subject = "Тест почты — 42кулибяка42"
             body = "Это тестовое письмо от «42кулибяка42». Если вы его видите — отправка почты настроена."
-            if MAIL_MODE == "brevo":
+            if MAIL_MODE == "smtp2go":
+                send_via_smtp2go(to_addr, subject, body)
+                print(f"Письмо отправлено на {to_addr} (SMTP2GO API, от {MAIL_SENDER_EMAIL})", flush=True)
+            elif MAIL_MODE == "brevo":
                 send_via_brevo(to_addr, subject, body)
                 print(f"Письмо отправлено на {to_addr} (Brevo API, от {MAIL_SENDER_EMAIL})", flush=True)
             else:
