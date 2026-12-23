@@ -350,12 +350,30 @@ async def deliver_email(to_addr, subject, body):
     return True
 
 
+def db_diag():
+    """Состояние хранилища (используется ли Postgres и отвечает ли он)."""
+    info = {"database_url_set": bool(DATABASE_URL)}
+    if not DATABASE_URL:
+        info["ok"] = None
+        return info
+    try:
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM state")
+            info["rows"] = cur.fetchone()[0]
+        info["ok"] = True
+    except Exception as exc:  # noqa: BLE001
+        info["ok"] = False
+        info["error"] = f"{type(exc).__name__}: {exc}"
+    return info
+
+
 def smtp_diag():
     """Проверка настроек почты без отправки письма (для диагностики на хостинге)."""
     import socket
 
     if MAIL_MODE == "brevo":
-        info = {"mode": "brevo", "api_key_len": len(BREVO_API_KEY), "sender": MAIL_SENDER_EMAIL}
+        info = {"mode": "brevo", "api_key_len": len(BREVO_API_KEY), "sender": MAIL_SENDER_EMAIL, "db": db_diag()}
         try:
             import urllib.error
             import urllib.request
@@ -394,6 +412,7 @@ def smtp_diag():
         "user": SMTP_USER,
         "from": SMTP_FROM,
         "pass_len": len(SMTP_PASS),
+        "db": db_diag(),
     }
     if MAIL_MODE != "smtp":
         info["ok"] = False
