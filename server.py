@@ -101,18 +101,68 @@ DEFAULT_TYPE = "application/octet-stream"
 
 # --------------------------------------------------------------------------- БД
 
+# На бесплатном хостинге (Render) диск эфемерный, поэтому состояние можно хранить
+# в Postgres: если задана переменная DATABASE_URL, вся база (один JSON-документ)
+# читается и пишется туда, а локальный data/db.json остаётся запасным вариантом.
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+_pg_conn = None
+
+
+def _pg_connect():
+    global _pg_conn
+    if _pg_conn is None or _pg_conn.closed:
+        import psycopg
+
+        _pg_conn = psycopg.connect(DATABASE_URL, autocommit=True, connect_timeout=10)
+        with _pg_conn.cursor() as cur:
+            cur.execute("CREATE TABLE IF NOT EXISTS state (id integer PRIMARY KEY, data text NOT NULL)")
+    return _pg_conn
+
+
+def _pg_load():
+    try:
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute("SELECT data FROM state WHERE id = 1")
+            row = cur.fetchone()
+        if row and row[0]:
+            return json.loads(row[0])
+    except Exception as exc:  # noqa: BLE001 — база может быть временно недоступна
+        print(f"[db] не удалось прочитать состояние из Postgres: {exc}", flush=True)
+    return None
+
+
+def _pg_save(text):
+    conn = _pg_connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO state (id, data) VALUES (1, %s) "
+            "ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
+            (text,),
+        )
+
+
+def normalize_db(data):
+    if isinstance(data, dict) and isinstance(data.get("users"), dict) and isinstance(data.get("messages"), list):
+        data.setdefault("groups", {})
+        if not isinstance(data["groups"], dict):
+            data["groups"] = {}
+        data.setdefault("pending", {})
+        if not isinstance(data["pending"], dict):
+            data["pending"] = {}
+        return data
+    return None
+
 
 def load_db():
+    if DATABASE_URL:
+        data = normalize_db(_pg_load())
+        if data is not None:
+            return data
     try:
         with open(DB_FILE, encoding="utf-8") as fh:
-            data = json.load(fh)
-        if isinstance(data, dict) and isinstance(data.get("users"), dict) and isinstance(data.get("messages"), list):
-            data.setdefault("groups", {})
-            if not isinstance(data["groups"], dict):
-                data["groups"] = {}
-            data.setdefault("pending", {})
-            if not isinstance(data["pending"], dict):
-                data["pending"] = {}
+            data = normalize_db(json.load(fh))
+        if data is not None:
             return data
     except (OSError, ValueError):
         pass
@@ -123,10 +173,20 @@ db = load_db()
 
 
 def save_db():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = DB_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(DB_FILE)
+    text = json.dumps(db, ensure_ascii=False)
+    if DATABASE_URL:
+        try:
+            _pg_save(text)
+            return
+        except Exception as exc:  # noqa: BLE001
+            print(f"[db] не удалось сохранить состояние в Postgres: {exc}", flush=True)
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = DB_FILE.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(DB_FILE)
+    except OSError as exc:
+        print(f"[db] не удалось сохранить db.json: {exc}", flush=True)
 
 
 def hash_password(password, salt=None):
