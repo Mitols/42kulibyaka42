@@ -298,6 +298,8 @@ async def deliver_email(to_addr, subject, body):
 
 def smtp_diag():
     """Проверка подключения к SMTP без отправки письма (для диагностики на хостинге)."""
+    import socket
+
     info = {
         "mode": MAIL_MODE,
         "host": SMTP_HOST,
@@ -311,6 +313,32 @@ def smtp_diag():
         info["ok"] = False
         info["error"] = "SMTP не настроен"
         return info
+    # 1) что резолвится и доступен ли порт по каждому адресу (IPv4/IPv6)
+    try:
+        infos = socket.getaddrinfo(SMTP_HOST, SMTP_PORT, proto=socket.IPPROTO_TCP)
+        info["dns"] = [
+            {"family": "IPv6" if i[0] == socket.AF_INET6 else "IPv4", "addr": i[4][0]} for i in infos
+        ]
+        attempts = []
+        for fam, _, _, _, sockaddr in infos[:4]:
+            try:
+                with socket.socket(fam, socket.SOCK_STREAM) as s:
+                    s.settimeout(8)
+                    s.connect(sockaddr)
+                    attempts.append({"addr": sockaddr[0], "ok": True})
+            except Exception as exc:  # noqa: BLE001
+                attempts.append({"addr": sockaddr[0], "ok": False, "error": f"{type(exc).__name__}: {exc}"})
+        info["tcp"] = attempts
+    except Exception as exc:  # noqa: BLE001
+        info["dns_error"] = f"{type(exc).__name__}: {exc}"
+    # 2) доступен ли вообще исходящий HTTPS (порт 443) с хостинга
+    try:
+        import urllib.request
+
+        with urllib.request.urlopen("https://api.brevo.com/v3/account", timeout=10) as resp:
+            info["https_443"] = resp.status
+    except Exception as exc:  # noqa: BLE001
+        info["https_443"] = f"{type(exc).__name__}: {exc}"
     try:
         context = ssl.create_default_context()
         if SMTP_SSL_FLAG:
