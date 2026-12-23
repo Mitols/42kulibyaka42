@@ -83,6 +83,12 @@ BREVO_API_KEY = (os.environ.get("BREVO_API_KEY", "").strip() or str(_smtp_cfg.ge
 SMTP2GO_API_KEY = (os.environ.get("SMTP2GO_API_KEY", "").strip() or str(_smtp_cfg.get("smtp2go_api_key", "")).strip())
 MAIL_SENDER_EMAIL = (os.environ.get("MAIL_SENDER_EMAIL", "").strip() or SMTP_FROM)
 
+# Ключи Brevo всегда начинаются с "xkeysib-". Если в BREVO_API_KEY лежит что-то
+# другое (частая ошибка — туда вставляют токен NotiSend), считаем это токеном NotiSend.
+if not NOTISEND_API_TOKEN and BREVO_API_KEY and not BREVO_API_KEY.startswith("xkeysib-"):
+    NOTISEND_API_TOKEN = BREVO_API_KEY
+    BREVO_API_KEY = ""
+
 if NOTISEND_API_TOKEN:
     MAIL_MODE = "notisend"
 elif SMTP2GO_API_KEY:
