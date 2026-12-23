@@ -296,6 +296,42 @@ async def deliver_email(to_addr, subject, body):
     return True
 
 
+def smtp_diag():
+    """Проверка подключения к SMTP без отправки письма (для диагностики на хостинге)."""
+    info = {
+        "mode": MAIL_MODE,
+        "host": SMTP_HOST,
+        "port": SMTP_PORT,
+        "ssl": SMTP_SSL_FLAG,
+        "user": SMTP_USER,
+        "from": SMTP_FROM,
+        "pass_len": len(SMTP_PASS),
+    }
+    if MAIL_MODE != "smtp":
+        info["ok"] = False
+        info["error"] = "SMTP не настроен"
+        return info
+    try:
+        context = ssl.create_default_context()
+        if SMTP_SSL_FLAG:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=20, context=context) as server:
+                server.ehlo()
+                if SMTP_USER:
+                    server.login(SMTP_USER, SMTP_PASS)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                if SMTP_USER:
+                    server.login(SMTP_USER, SMTP_PASS)
+        info["ok"] = True
+    except Exception as exc:  # noqa: BLE001
+        info["ok"] = False
+        info["error"] = f"{type(exc).__name__}: {exc}"
+    return info
+
+
 def mail_body(code, name):
     return (
         "Здравствуйте!\n\n"
@@ -1113,6 +1149,10 @@ async def process_request(connection, request):
 
     if path == "/api/config":
         body = json.dumps({"iceServers": ice_servers(), "mailMode": MAIL_MODE}).encode("utf-8")
+        return http_response(200, "OK", body, "application/json; charset=utf-8", [("Cache-Control", "no-store")])
+
+    if path == "/api/mail-diag":
+        body = json.dumps(smtp_diag(), ensure_ascii=False).encode("utf-8")
         return http_response(200, "OK", body, "application/json; charset=utf-8", [("Cache-Control", "no-store")])
 
     if path == "/api/mailbox":
