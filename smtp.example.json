@@ -1,0 +1,8 @@
+{
+  "host": "smtp.yandex.ru",
+  "port": 465,
+  "ssl": true,
+  "user": "you@yandex.ru",
+  "pass": "пароль_приложения_из_настроек_яндекс_почты",
+  "from": "you@yandex.ru"
+}

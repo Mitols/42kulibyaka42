@@ -1,0 +1,1122 @@
+#!/usr/bin/env python3
+"""42кулибяка42 — мессенджер с личными чатами, группами и WebRTC-звонками.
+
+Один процесс обслуживает и статические файлы, и WebSocket-сигналинг.
+Запуск:  python server.py   (порт задаётся переменной окружения PORT, по умолчанию 8000)
+"""
+import asyncio
+import email.message
+import hashlib
+import json
+import os
+import pathlib
+import re
+import secrets
+import smtplib
+import ssl
+import time
+from urllib.parse import unquote, urlparse
+
+from websockets.asyncio.server import serve
+from websockets.datastructures import Headers
+from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Response
+
+BASE_DIR = pathlib.Path(__file__).resolve().parent
+PUBLIC_DIR = BASE_DIR / "public"
+DATA_DIR = pathlib.Path(os.environ.get("DATA_DIR") or (BASE_DIR / "data"))
+DB_FILE = DATA_DIR / "db.json"
+MAILBOX_FILE = DATA_DIR / "mailbox.json"
+
+HOST = os.environ.get("HOST", "0.0.0.0")
+PORT = int(os.environ.get("PORT", "8000"))
+
+MAX_HISTORY = 300
+MAX_STORED_MESSAGES = 5000
+MAX_TEXT = 4000
+MAX_GROUP_NAME = 40
+MIN_PASSWORD = 4
+MAX_PASSWORD = 128
+NAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё0-9 _.\-]{2,24}$")
+GROUP_NAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё0-9 _.\-!?()]{2,40}$")
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
+
+CODE_TTL = 15 * 60
+CODE_MAX_ATTEMPTS = 5
+MAILBOX_MAX = 50
+
+# SMTP: если SMTP_HOST задан (или заполнен smtp.json) — письма уходят по-настоящему (см. README).
+def load_smtp_settings():
+    """Настройки почты из необязательного файла smtp.json рядом с server.py.
+
+    Файл удобнее переменных окружения: его можно отредактировать и перезапустить
+    сервер, не возясь с окружением. Переменные окружения имеют приоритет.
+    """
+    cfg = {}
+    for candidate in (BASE_DIR / "smtp.json", DATA_DIR / "smtp.json"):
+        try:
+            # utf-8-sig — чтобы файл, сохранённый Блокнотом с BOM, тоже читался
+            with open(candidate, encoding="utf-8-sig") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                cfg = data
+                break
+        except (OSError, ValueError):
+            continue
+    return cfg
+
+
+_smtp_cfg = load_smtp_settings()
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip() or str(_smtp_cfg.get("host", "")).strip()
+SMTP_USER = os.environ.get("SMTP_USER", "").strip() or str(_smtp_cfg.get("user", "")).strip()
+SMTP_PASS = os.environ.get("SMTP_PASS", "") or str(_smtp_cfg.get("pass", ""))
+SMTP_FROM = os.environ.get("SMTP_FROM", "").strip() or str(_smtp_cfg.get("from", "")).strip() or SMTP_USER or "noreply@localhost"
+_ssl_default = "1" if _smtp_cfg.get("ssl", True) else "0"
+SMTP_SSL_FLAG = os.environ.get("SMTP_SSL", _ssl_default) != "0"
+SMTP_PORT = int(os.environ.get("SMTP_PORT") or _smtp_cfg.get("port") or ("465" if SMTP_SSL_FLAG else "587"))
+MAIL_LOCAL_PORT = int(os.environ.get("MAIL_LOCAL_PORT", "8025"))
+DEV_EMAIL = os.environ.get("DEV_EMAIL", "1") != "0"
+
+if SMTP_HOST and SMTP_USER and SMTP_PASS:
+    MAIL_MODE = "smtp"
+else:
+    if SMTP_HOST and not (SMTP_USER and SMTP_PASS):
+        print("[mail] smtp.json: не заполнены логин или пароль приложения — писем наружу не будет, работает локальный ящик", flush=True)
+    MAIL_MODE = "local" if DEV_EMAIL else "disabled"
+
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".ico": "image/x-icon",
+    ".webmanifest": "application/manifest+json",
+}
+DEFAULT_TYPE = "application/octet-stream"
+
+
+# --------------------------------------------------------------------------- БД
+
+
+def load_db():
+    try:
+        with open(DB_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and isinstance(data.get("users"), dict) and isinstance(data.get("messages"), list):
+            data.setdefault("groups", {})
+            if not isinstance(data["groups"], dict):
+                data["groups"] = {}
+            data.setdefault("pending", {})
+            if not isinstance(data["pending"], dict):
+                data["pending"] = {}
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"users": {}, "messages": [], "groups": {}, "pending": {}}
+
+
+db = load_db()
+
+
+def save_db():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = DB_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(DB_FILE)
+
+
+def hash_password(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 120_000).hex()
+    return f"{salt}${digest}"
+
+
+def verify_password(password, stored):
+    try:
+        salt, digest = stored.split("$", 1)
+        expected = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 120_000).hex()
+    except (ValueError, TypeError):
+        return False
+    return secrets.compare_digest(expected, digest)
+
+
+def find_user_key(name):
+    return name.strip().casefold()
+
+
+def find_user_by_email(email_addr):
+    target = email_addr.strip().casefold()
+    for entry in db["users"].values():
+        if (entry.get("email") or "").casefold() == target and target:
+            return entry
+    return None
+
+
+def email_taken(email_addr):
+    return find_user_by_email(email_addr) is not None
+
+
+# ------------------------------------------------------------------------ Почта
+
+
+def ensure_mailbox():
+    try:
+        with open(MAILBOX_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            return data
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def save_mailbox(items):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = MAILBOX_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(MAILBOX_FILE)
+
+
+def build_email(to_addr, subject, body):
+    msg = email.message.EmailMessage()
+    msg["From"] = SMTP_FROM
+    msg["To"] = to_addr
+    msg["Subject"] = subject
+    msg.set_content(body)
+    return msg
+
+
+def write_local_mail(to_addr, subject, body):
+    items = ensure_mailbox()
+    items.append(
+        {
+            "to": to_addr,
+            "from": SMTP_FROM,
+            "subject": subject,
+            "body": body,
+            "ts": int(time.time() * 1000),
+        }
+    )
+    del items[:-MAILBOX_MAX]
+    save_mailbox(items)
+
+
+def send_via_smtp(to_addr, subject, body):
+    msg = build_email(to_addr, subject, body)
+    if SMTP_SSL_FLAG:
+        context = ssl.create_default_context()
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15, context=context) as server:
+            if SMTP_USER:
+                server.login(SMTP_USER, SMTP_PASS)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+            server.starttls(context=ssl.create_default_context())
+            if SMTP_USER:
+                server.login(SMTP_USER, SMTP_PASS)
+            server.send_message(msg)
+
+
+async def deliver_email(to_addr, subject, body):
+    if MAIL_MODE == "smtp":
+        for attempt in range(2):
+            try:
+                await asyncio.to_thread(send_via_smtp, to_addr, subject, body)
+                return True
+            except Exception as exc:  # noqa: BLE001 — сеть/авторизация SMTP
+                print(f"[mail] ошибка отправки {to_addr}: {exc}", flush=True)
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+        return False
+    write_local_mail(to_addr, subject, body)
+    return True
+
+
+def mail_body(code, name):
+    return (
+        "Здравствуйте!\n\n"
+        f"Ваш код подтверждения почты для «42кулибяка42»: {code}\n\n"
+        f"Введите эти цифры на сайте {name}, чтобы подтвердить, что почта ваша.\n"
+        "Код действует 15 минут. Если вы не регистрировались — просто проигнорируйте письмо.\n"
+    )
+
+
+def make_code():
+    return f"{secrets.randbelow(900000) + 100000:06d}"
+
+
+def pending_key(email_addr):
+    return email_addr.strip().casefold()
+
+
+def purge_expired_pending():
+    now = time.time()
+    for key, rec in list(db["pending"].items()):
+        if now > rec["expires"]:
+            db["pending"].pop(key, None)
+
+
+# --------------------------------------------------------------- Состояние сети
+
+connections = {}  # каноническое имя -> websocket
+conn_users = {}  # websocket -> каноническое имя
+active_calls = {}  # callId -> {"caller": name, "callee": name}
+group_calls = {}  # (groupId, callId) -> {"joined": set(), "invited": set(), "media": str}
+
+
+def public_users():
+    users = [
+        {"name": entry["name"], "online": entry["name"] in connections}
+        for entry in db["users"].values()
+    ]
+    users.sort(key=lambda u: (not u["online"], u["name"].casefold()))
+    return users
+
+
+def public_groups():
+    out = []
+    for gid, g in db["groups"].items():
+        out.append(
+            {
+                "id": gid,
+                "name": g["name"],
+                "members": g["members"],
+                "created": g.get("created", 0),
+                "createdBy": g.get("createdBy", ""),
+            }
+        )
+    out.sort(key=lambda g: g["name"].casefold())
+    return out
+
+
+def send_json_nowait(ws, data):
+    """Планирует отправку JSON, не дожидаясь результата (используется в рассылках)."""
+    async def _send():
+        try:
+            await ws.send(json.dumps(data, ensure_ascii=False))
+        except ConnectionClosed:
+            pass
+
+    asyncio.create_task(_send())
+
+
+async def send_json(ws, data):
+    try:
+        await ws.send(json.dumps(data, ensure_ascii=False))
+    except ConnectionClosed:
+        pass
+
+
+async def broadcast_users(payload):
+    raw = json.dumps(payload, ensure_ascii=False)
+    for ws in list(connections.values()):
+        try:
+            await ws.send(raw)
+        except ConnectionClosed:
+            pass
+
+
+async def broadcast_presence():
+    await broadcast_users({"type": "presence_update", "users": public_users()})
+
+
+async def send_welcome(ws, entry):
+    await send_json(
+        ws,
+        {
+            "type": "welcome",
+            "me": entry["name"],
+            "email": entry.get("email", ""),
+            "token": entry["token"],
+            "users": public_users(),
+            "groups": public_groups(),
+        },
+    )
+
+
+# --------------------------------------------------------------------- Авторизация
+
+
+async def bind_connection(ws, entry):
+    name = entry["name"]
+    old = connections.get(name)
+    if old is not None and old is not ws:
+        connections[name] = ws
+        await send_json(old, {"type": "auth_error", "error": "kicked"})
+        await old.close(4000, "another device")
+    else:
+        connections[name] = ws
+    conn_users[ws] = name
+
+
+async def finish_verified_registration(ws, rec):
+    name = rec["name"]
+    key = find_user_key(name)
+    if key in db["users"]:
+        await send_json(ws, {"type": "auth_error", "error": "name_taken"})
+        return None
+    entry = {
+        "name": name,
+        "email": rec["email"],
+        "hash": hash_password(rec["password"]),
+        "token": secrets.token_urlsafe(32),
+        "created": int(time.time()),
+    }
+    db["users"][key] = entry
+    db["pending"].pop(rec["email_cf"], None)
+    save_db()
+    await bind_connection(ws, entry)
+    await send_welcome(ws, entry)
+    await broadcast_presence()
+    return entry["name"]
+
+
+async def handle_auth(ws, msg):
+    kind = msg.get("type")
+
+    if kind == "register-start":
+        name = str(msg.get("name", "")).strip()
+        email_addr = str(msg.get("email", "")).strip().lower()
+        password = str(msg.get("password", ""))
+        if not NAME_RE.match(name):
+            await send_json(ws, {"type": "auth_error", "error": "bad_name"})
+            return None
+        if not EMAIL_RE.match(email_addr) or len(email_addr) > 254:
+            await send_json(ws, {"type": "auth_error", "error": "bad_email"})
+            return None
+        if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
+            await send_json(ws, {"type": "auth_error", "error": "weak_password"})
+            return None
+        if find_user_key(name) in db["users"]:
+            await send_json(ws, {"type": "auth_error", "error": "name_taken"})
+            return None
+        if email_taken(email_addr):
+            await send_json(ws, {"type": "auth_error", "error": "email_taken"})
+            return None
+        purge_expired_pending()
+        code = make_code()
+        db["pending"][pending_key(email_addr)] = {
+            "name": name,
+            "email": email_addr,
+            "email_cf": pending_key(email_addr),
+            "password": password,
+            "code": code,
+            "attempts": 0,
+            "expires": time.time() + CODE_TTL,
+        }
+        save_db()
+        ok = await deliver_email(
+            email_addr,
+            f"Код подтверждения — 42кулибяка42",
+            mail_body(code, name),
+        )
+        if not ok:
+            await send_json(ws, {"type": "auth_error", "error": "mail_failed"})
+            return None
+        payload = {
+            "type": "code_sent",
+            "email": email_addr,
+            "name": name,
+            "expiresIn": CODE_TTL,
+        }
+        if MAIL_MODE == "local":
+            # Локальный демонстрационный режим: письмо открыто в /mailbox
+            payload["devCode"] = code
+        await send_json(ws, payload)
+        return None
+
+    if kind == "register-verify":
+        email_addr = str(msg.get("email", "")).strip().lower()
+        code = str(msg.get("code", "")).strip()
+        rec = db["pending"].get(pending_key(email_addr))
+        if rec is None:
+            await send_json(ws, {"type": "auth_error", "error": "code_expired"})
+            return None
+        if time.time() > rec["expires"]:
+            db["pending"].pop(pending_key(email_addr), None)
+            save_db()
+            await send_json(ws, {"type": "auth_error", "error": "code_expired"})
+            return None
+        if rec["attempts"] >= CODE_MAX_ATTEMPTS:
+            db["pending"].pop(pending_key(email_addr), None)
+            save_db()
+            await send_json(ws, {"type": "auth_error", "error": "too_many_attempts"})
+            return None
+        if not secrets.compare_digest(rec["code"], code):
+            rec["attempts"] += 1
+            save_db()
+            if rec["attempts"] >= CODE_MAX_ATTEMPTS:
+                db["pending"].pop(pending_key(email_addr), None)
+                save_db()
+                await send_json(ws, {"type": "auth_error", "error": "too_many_attempts"})
+            else:
+                await send_json(ws, {"type": "auth_error", "error": "bad_code", "attemptsLeft": CODE_MAX_ATTEMPTS - rec["attempts"]})
+            return None
+        return await finish_verified_registration(ws, rec)
+
+    if kind == "register":
+        # Старый поток без почты: разрешаем только при отключённой почте (MAIL_MODE == "disabled")
+        if MAIL_MODE != "disabled":
+            await send_json(ws, {"type": "auth_error", "error": "email_required"})
+            return None
+        name = str(msg.get("name", "")).strip()
+        password = str(msg.get("password", ""))
+        if not NAME_RE.match(name):
+            await send_json(ws, {"type": "auth_error", "error": "bad_name"})
+            return None
+        if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
+            await send_json(ws, {"type": "auth_error", "error": "weak_password"})
+            return None
+        key = find_user_key(name)
+        if key in db["users"]:
+            await send_json(ws, {"type": "auth_error", "error": "name_taken"})
+            return None
+        entry = {
+            "name": name,
+            "email": "",
+            "hash": hash_password(password),
+            "token": secrets.token_urlsafe(32),
+            "created": int(time.time()),
+        }
+        db["users"][key] = entry
+        save_db()
+        await bind_connection(ws, entry)
+        await send_welcome(ws, entry)
+        await broadcast_presence()
+        return entry["name"]
+
+    if kind == "login":
+        login_name = str(msg.get("name", "")).strip()
+        password = str(msg.get("password", ""))
+        entry = None
+        if login_name:
+            entry = db["users"].get(find_user_key(login_name))
+            if entry is None and "@" in login_name:
+                entry = find_user_by_email(login_name)
+        if entry is None or not verify_password(password, entry["hash"]):
+            await send_json(ws, {"type": "auth_error", "error": "bad_credentials"})
+            return None
+        await bind_connection(ws, entry)
+        await send_welcome(ws, entry)
+        await broadcast_presence()
+        return entry["name"]
+
+    if kind == "auth":
+        token = str(msg.get("token", ""))
+        entry = next(
+            (e for e in db["users"].values() if token and secrets.compare_digest(e["token"], token)),
+            None,
+        )
+        if entry is None:
+            await send_json(ws, {"type": "auth_error", "error": "invalid_token"})
+            return None
+        await bind_connection(ws, entry)
+        await send_welcome(ws, entry)
+        await broadcast_presence()
+        return entry["name"]
+
+    return None
+
+
+# ------------------------------------------------------------------- Переписка
+
+
+def resolve_user(name):
+    if not isinstance(name, str):
+        return None
+    entry = db["users"].get(find_user_key(name))
+    return entry["name"] if entry else None
+
+
+def resolve_group(group_id):
+    if not isinstance(group_id, str):
+        return None
+    return db["groups"].get(group_id)
+
+
+def store_message(rec):
+    db["messages"].append(rec)
+    if len(db["messages"]) > MAX_STORED_MESSAGES:
+        del db["messages"][: len(db["messages"]) - MAX_STORED_MESSAGES]
+    save_db()
+
+
+async def handle_chat(ws, me, msg):
+    kind = msg.get("type")
+
+    if kind == "message":
+        text = msg.get("text")
+        if not isinstance(text, str):
+            return
+        text = text.strip()[:MAX_TEXT]
+        if not text:
+            return
+
+        group = resolve_group(msg.get("groupId"))
+        if group is not None:
+            gid = msg.get("groupId")
+            if me not in group["members"]:
+                return
+            rec = {
+                "id": secrets.token_hex(8),
+                "from": me,
+                "to": None,
+                "groupId": gid,
+                "text": text,
+                "ts": int(time.time() * 1000),
+            }
+            store_message(rec)
+            payload = json.dumps({"type": "message", **rec}, ensure_ascii=False)
+            for member in group["members"]:
+                mws = connections.get(member)
+                if mws is None:
+                    continue
+                if member == me:
+                    await send_json(mws, {"type": "message", **rec, "tempId": msg.get("tempId")})
+                else:
+                    try:
+                        await mws.send(payload)
+                    except ConnectionClosed:
+                        pass
+            return
+
+        to = resolve_user(msg.get("to"))
+        if not to:
+            return
+        rec = {
+            "id": secrets.token_hex(8),
+            "from": me,
+            "to": to,
+            "text": text,
+            "ts": int(time.time() * 1000),
+        }
+        store_message(rec)
+
+        target_ws = connections.get(to)
+        if target_ws is not None and to != me:
+            await send_json(target_ws, {"type": "message", **rec})
+        await send_json(ws, {"type": "message", **rec, "tempId": msg.get("tempId")})
+        return
+
+    if kind == "history":
+        group = resolve_group(msg.get("groupId"))
+        if group is not None:
+            gid = msg.get("groupId")
+            if me not in group["members"]:
+                return
+            thread = [m for m in db["messages"] if m.get("groupId") == gid]
+            await send_json(ws, {"type": "history", "groupId": gid, "messages": thread[-MAX_HISTORY:]})
+            return
+
+        peer = resolve_user(msg.get("with"))
+        if not peer:
+            return
+        if peer == me:
+            thread = [m for m in db["messages"] if not m.get("groupId") and m["from"] == me and m["to"] == me]
+        else:
+            thread = [
+                m
+                for m in db["messages"]
+                if not m.get("groupId")
+                and ((m["from"] == me and m["to"] == peer) or (m["from"] == peer and m["to"] == me))
+            ]
+        await send_json(ws, {"type": "history", "with": peer, "messages": thread[-MAX_HISTORY:]})
+        return
+
+    if kind == "typing":
+        group = resolve_group(msg.get("groupId"))
+        if group is not None:
+            if me not in group["members"]:
+                return
+            payload = {"type": "group_typing", "groupId": msg.get("groupId"), "from": me}
+            for member in group["members"]:
+                if member == me:
+                    continue
+                mws = connections.get(member)
+                if mws is not None:
+                    send_json_nowait(mws, payload)
+            return
+
+        to = resolve_user(msg.get("to"))
+        target_ws = connections.get(to) if to else None
+        if target_ws is not None and to != me:
+            await send_json(target_ws, {"type": "typing", "from": me})
+
+
+# ------------------------------------------------------------------------ Группы
+
+
+async def notify_members(group, payload, exclude=None):
+    raw = json.dumps(payload, ensure_ascii=False)
+    for member in group["members"]:
+        if member == exclude:
+            continue
+        mws = connections.get(member)
+        if mws is not None:
+            try:
+                await mws.send(raw)
+            except ConnectionClosed:
+                pass
+
+
+async def handle_group(ws, me, msg):
+    kind = msg.get("type")
+    # операции добавления/выхода возвращают подтверждение автору, чтобы клиент мог
+    # отличить ответ на свой запрос от чужих уведомлений (потоковый WebSocket)
+    if kind == "group-add":
+        ok = await group_add_impl(ws, me, msg)
+        if ok:
+            await send_json(ws, {"type": "group_added", "groupId": msg.get("groupId"), "reqId": msg.get("reqId")})
+        else:
+            await send_json(ws, {"type": "group_error", "error": "not_member"})
+        return
+    if kind == "group-leave":
+        await group_leave_impl(ws, me, msg)
+        return
+
+    if kind == "group-create":
+        name = str(msg.get("name", "")).strip()
+        if not GROUP_NAME_RE.match(name):
+            await send_json(ws, {"type": "group_error", "error": "bad_group_name"})
+            return
+        raw_members = msg.get("members")
+        if not isinstance(raw_members, list):
+            raw_members = []
+        members = [me]
+        for raw_name in raw_members[:200]:
+            resolved = resolve_user(raw_name)
+            if resolved and resolved not in members:
+                members.append(resolved)
+            if len(members) >= 100:
+                break
+        gid = "g" + secrets.token_hex(6)
+        group = {
+            "id": gid,
+            "name": name,
+            "members": members,
+            "createdBy": me,
+            "created": int(time.time()),
+        }
+        db["groups"][gid] = group
+        save_db()
+        public = {
+            "id": gid,
+            "name": name,
+            "members": members,
+            "created": group["created"],
+            "createdBy": me,
+        }
+        payload = {"type": "group_created", "group": public}
+        for member in members:
+            mws = connections.get(member)
+            if mws is not None:
+                await send_json(mws, payload)
+        await send_json(ws, {"type": "group_created", "group": public, "tempId": msg.get("tempId")})
+        return
+
+
+async def group_add_impl(ws, me, msg):
+    group = resolve_group(msg.get("groupId"))
+    if group is None or me not in group["members"]:
+        return False
+    raw_members = msg.get("members")
+    if not isinstance(raw_members, list):
+        return True
+    added = []
+    for raw_name in raw_members[:200]:
+        resolved = resolve_user(raw_name)
+        if resolved and resolved not in group["members"]:
+            group["members"].append(resolved)
+            added.append(resolved)
+        if len(group["members"]) >= 100:
+            break
+    if not added:
+        return True
+    save_db()
+    public = {
+        "id": group["id"],
+        "name": group["name"],
+        "members": group["members"],
+        "created": group.get("created", 0),
+        "createdBy": group.get("createdBy", ""),
+    }
+    await notify_members(group, {"type": "group_updated", "group": public})
+    system = {
+        "id": secrets.token_hex(8),
+        "from": me,
+        "to": None,
+        "groupId": group["id"],
+        "text": "Добавлен(а): " + ", ".join(added),
+        "ts": int(time.time() * 1000),
+        "system": True,
+    }
+    store_message(system)
+    await notify_members(group, {"type": "message", **system})
+    return True
+
+
+async def group_leave_impl(ws, me, msg):
+    group = resolve_group(msg.get("groupId"))
+    if group is None or me not in group["members"]:
+        await send_json(ws, {"type": "group_error", "error": "not_member"})
+        return
+    group["members"] = [m for m in group["members"] if m != me]
+    if not group["members"]:
+        db["groups"].pop(group["id"], None)
+        save_db()
+        await send_json(ws, {"type": "group_left", "groupId": group["id"]})
+        return
+    save_db()
+    public = {
+        "id": group["id"],
+        "name": group["name"],
+        "members": group["members"],
+        "created": group.get("created", 0),
+        "createdBy": group.get("createdBy", ""),
+    }
+    await send_json(ws, {"type": "group_left", "groupId": group["id"]})
+    await notify_members(group, {"type": "group_left", "groupId": group["id"], "user": me})
+    await notify_members(group, {"type": "group_updated", "group": public})
+    system = {
+        "id": secrets.token_hex(8),
+        "from": me,
+        "to": None,
+        "groupId": group["id"],
+        "text": f"{me} покинул(а) группу",
+        "ts": int(time.time() * 1000),
+        "system": True,
+    }
+    store_message(system)
+    await notify_members(group, {"type": "message", **system})
+
+
+# -------------------------------------------------------------------- Звонки
+
+
+CALL_SIGNALS = {
+    "call-offer",
+    "call-answer",
+    "ice",
+    "call-decline",
+    "call-end",
+    "call-busy",
+    "group-call-start",
+    "group-call-join",
+    "group-call-leave",
+    "group-call-end",
+}
+
+
+async def handle_call(ws, me, msg):
+    kind = msg.get("type")
+
+    if kind in ("group-call-start", "group-call-join", "group-call-leave", "group-call-end"):
+        group = resolve_group(msg.get("groupId"))
+        call_id = msg.get("callId")
+        if group is None or not isinstance(call_id, str) or me not in group["members"]:
+            await send_json(ws, {"type": "group_call_error", "callId": call_id, "error": "not_member"})
+            return
+        key = (group["id"], call_id)
+        gid = group["id"]
+        rec = group_calls.setdefault(key, {"joined": set(), "invited": set(), "media": "audio"})
+        joined = rec["joined"]
+        invited = rec["invited"]
+        media = msg.get("media", rec.get("media", "audio"))
+
+        if kind == "group-call-start":
+            joined.add(me)
+            rec["media"] = media
+            invited.update(group["members"])
+            public = {"type": "group-call-started", "groupId": gid, "callId": call_id, "from": me,
+                      "media": media, "members": sorted(joined)}
+            for member in group["members"]:
+                if member != me and member not in joined:
+                    send_json_nowait(connections.get(member), public)
+            await send_json(ws, {"type": "group-call-start-ok", "groupId": gid, "callId": call_id,
+                                 "members": sorted(joined), "media": media})
+            return
+
+        if kind == "group-call-join":
+            joined.add(me)
+            invited.update(group["members"])
+            rec["media"] = media
+            public = {"type": "group-call-member-joined", "groupId": gid, "callId": call_id, "user": me}
+            for member in list(joined):
+                if member != me:
+                    send_json_nowait(connections.get(member), public)
+            await send_json(ws, {"type": "group-call-joined", "groupId": gid, "callId": call_id,
+                                 "members": sorted(joined), "media": media})
+            return
+
+        if kind == "group-call-leave":
+            joined.discard(me)
+            invited.discard(me)
+            public = {"type": "group-call-member-left", "groupId": gid, "callId": call_id, "user": me}
+            for member in list(joined):
+                send_json_nowait(connections.get(member), public)
+            if not joined:
+                ended = {"type": "group-call-ended", "groupId": gid, "callId": call_id, "from": me}
+                for member in list(invited):
+                    send_json_nowait(connections.get(member), ended)
+                group_calls.pop(key, None)
+            return
+
+        if kind == "group-call-end":
+            joined.discard(me)
+            ended = {"type": "group-call-ended", "groupId": gid, "callId": call_id, "from": me}
+            for member in list(joined | invited):
+                if member != me:
+                    send_json_nowait(connections.get(member), ended)
+            group_calls.pop(key, None)
+            return
+
+    # точечные сигналы (личные и групповые пары)
+    to = resolve_user(msg.get("to"))
+    call_id = msg.get("callId")
+    if not to or not isinstance(call_id, str):
+        if kind == "call-offer":
+            await send_json(ws, {"type": "call-failed", "callId": call_id, "reason": "not_found"})
+        return
+
+    target_ws = connections.get(to)
+
+    if kind == "call-offer":
+        if not msg.get("groupId"):
+            if target_ws is None:
+                await send_json(ws, {"type": "call-failed", "to": to, "callId": call_id, "reason": "offline"})
+                return
+            active_calls[call_id] = {"caller": me, "callee": to}
+    elif kind in ("call-end", "call-decline", "call-busy") and not msg.get("groupId"):
+        active_calls.pop(call_id, None)
+    elif kind == "call-end" and msg.get("groupId"):
+        # Клиент мог отправить завершение группового звонка в формате личного сигнала
+        gkey = (msg.get("groupId"), call_id)
+        rec = group_calls.pop(gkey, None)
+        if rec is not None:
+            ended = {"type": "group-call-ended", "groupId": msg.get("groupId"), "callId": call_id, "from": me}
+            for member in list(rec["joined"] | rec["invited"]):
+                if member != me:
+                    send_json_nowait(connections.get(member), ended)
+        return
+
+    if target_ws is not None:
+        await send_json(target_ws, {**msg, "from": me, "to": to})
+
+
+async def handle_message(ws, me, msg):
+    kind = msg.get("type")
+    if kind in ("message", "history", "typing"):
+        await handle_chat(ws, me, msg)
+    elif kind in ("group-create", "group-add", "group-leave"):
+        await handle_group(ws, me, msg)
+    elif kind in CALL_SIGNALS:
+        await handle_call(ws, me, msg)
+
+
+async def handle(ws):
+    name = None
+    try:
+        async for raw in ws:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            if name is None:
+                name = await handle_auth(ws, msg)
+                continue
+            await handle_message(ws, name, msg)
+    except ConnectionClosed:
+        pass
+    finally:
+        if name is not None and connections.get(name) is ws:
+            del connections[name]
+            conn_users.pop(ws, None)
+            for call_id, call in list(active_calls.items()):
+                if name in (call["caller"], call["callee"]):
+                    active_calls.pop(call_id, None)
+                    other = call["callee"] if call["caller"] == name else call["caller"]
+                    other_ws = connections.get(other)
+                    if other_ws is not None:
+                        await send_json(other_ws, {"type": "call-end", "from": name, "callId": call_id, "reason": "disconnected"})
+            for key, rec in list(group_calls.items()):
+                gid, call_id = key
+                joined = rec["joined"]
+                invited = rec["invited"]
+                if name not in joined:
+                    invited.discard(name)
+                    if not joined and not invited:
+                        group_calls.pop(key, None)
+                    continue
+                joined.discard(name)
+                invited.discard(name)
+                public = {"type": "group-call-member-left", "groupId": gid, "callId": call_id, "user": name}
+                for member in list(joined):
+                    other_ws = connections.get(member)
+                    if other_ws is not None:
+                        send_json_nowait(other_ws, public)
+                if not joined:
+                    ended = {"type": "group-call-ended", "groupId": gid, "callId": call_id, "from": name}
+                    for member in list(invited):
+                        other_ws = connections.get(member)
+                        if other_ws is not None:
+                            send_json_nowait(other_ws, ended)
+                    group_calls.pop(key, None)
+            await broadcast_presence()
+
+
+# ------------------------------------------------------------------- HTTP / ICE
+
+
+def ice_servers():
+    stun = os.environ.get("STUN_URL", "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302")
+    servers = [{"urls": [u.strip() for u in stun.split(",") if u.strip()]}]
+    turn = os.environ.get("TURN_URL", "")
+    if turn:
+        servers.append(
+            {
+                "urls": [u.strip() for u in turn.split(",") if u.strip()],
+                "username": os.environ.get("TURN_USER", ""),
+                "credential": os.environ.get("TURN_PASS", ""),
+            }
+        )
+    return servers
+
+
+def http_response(status, reason, body=b"", content_type="text/plain; charset=utf-8", extra=None):
+    headers = [("Content-Type", content_type), ("Content-Length", str(len(body))), ("Cache-Control", "no-cache")]
+    if extra:
+        headers.extend(extra)
+    return Response(status, reason, Headers(headers), body)
+
+
+def html_escape(text):
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def mailbox_page():
+    items = ensure_mailbox()
+    if not items:
+        body = "<p>Писем пока нет. Зарегистрируйтесь — и письмо с кодом появится здесь.</p>"
+    else:
+        parts = []
+        for item in reversed(items):
+            parts.append(
+                "<article class='mail'>"
+                f"<div class='meta'><span>{html_escape(item.get('to', ''))}</span>"
+                f"<time>{time.strftime('%H:%M:%S', time.localtime(item.get('ts', 0) / 1000))}</time></div>"
+                f"<div class='subj'>{html_escape(item.get('subject', ''))}</div>"
+                f"<pre>{html_escape(item.get('body', ''))}</pre>"
+                "</article>"
+            )
+        body = "".join(parts)
+    html = f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Локальная почта — 42кулибяка42</title>
+<style>
+body{{font-family:Segoe UI,system-ui,Arial,sans-serif;background:#0a1120;color:#e9effc;margin:0;padding:24px}}
+h1{{font-size:20px;margin:0 0 6px}}
+.hint{{color:#8c9dbd;font-size:13px;margin:0 0 18px;line-height:1.5}}
+article.mail{{background:#121e36;border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 16px;margin-bottom:12px;max-width:680px}}
+.meta{{display:flex;justify-content:space-between;gap:10px;color:#8c9dbd;font-size:12.5px;flex-wrap:wrap}}
+.subj{{font-weight:650;margin:6px 0 8px}}
+pre{{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.45;margin:0}}
+</style></head><body><h1>Локальная почта 42кулибяка42</h1>
+<p class="hint">Демонстрационный почтовый ящик: сюда попадают письма, пока не настроена настоящая отправка (SMTP). Это имитация почты для проверки регистрации.</p>
+{body}</body></html>"""
+    return html.encode("utf-8")
+
+
+async def process_request(connection, request):
+    path = urlparse(request.path).path
+    is_upgrade = "websocket" in (request.headers.get("Upgrade") or "").lower()
+
+    if path == "/ws":
+        return None
+
+    if is_upgrade:
+        return http_response(404, "Not Found", b"Not Found")
+
+    if path == "/health":
+        return http_response(200, "OK", b"ok")
+
+    if path == "/api/config":
+        body = json.dumps({"iceServers": ice_servers(), "mailMode": MAIL_MODE}).encode("utf-8")
+        return http_response(200, "OK", body, "application/json; charset=utf-8", [("Cache-Control", "no-store")])
+
+    if path == "/api/mailbox":
+        body = json.dumps({"messages": list(reversed(ensure_mailbox()))}, ensure_ascii=False).encode("utf-8")
+        return http_response(200, "OK", body, "application/json; charset=utf-8", [("Cache-Control", "no-store")])
+
+    if path == "/mailbox":
+        return http_response(200, "OK", mailbox_page(), "text/html; charset=utf-8")
+
+    rel = "index.html" if path in ("", "/") else unquote(path).lstrip("/")
+    try:
+        target = (PUBLIC_DIR / rel).resolve()
+        target.relative_to(PUBLIC_DIR.resolve())
+    except (ValueError, OSError):
+        return http_response(403, "Forbidden", b"Forbidden")
+
+    if not target.is_file():
+        return http_response(404, "Not Found", b"Not Found")
+
+    try:
+        body = target.read_bytes()
+    except OSError:
+        return http_response(500, "Internal Server Error", b"Internal Server Error")
+
+    return http_response(200, "OK", body, CONTENT_TYPES.get(target.suffix.lower(), DEFAULT_TYPE))
+
+
+async def main():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    purge_expired_pending()
+    async with serve(
+        handle,
+        HOST,
+        PORT,
+        process_request=process_request,
+        ping_interval=20,
+        ping_timeout=30,
+        max_size=256 * 1024,
+    ):
+        mode_text = {"smtp": f"SMTP {SMTP_HOST}", "local": f"локальная почта → http://localhost:{PORT}/mailbox", "disabled": "почта отключена"}[MAIL_MODE]
+        print(f"42кулибяка42 запущен: http://localhost:{PORT}  (порт {PORT}, слушаю {HOST}; почта: {mode_text})", flush=True)
+        await asyncio.Future()
+
+
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) >= 3 and sys.argv[1] == "--test-mail":
+        to_addr = sys.argv[2]
+        if MAIL_MODE != "smtp":
+            print("Почта не настроена: заполните smtp.json (host, user, pass) и повторите.", flush=True)
+            raise SystemExit(2)
+        try:
+            send_via_smtp(
+                to_addr,
+                "Тест почты — 42кулибяка42",
+                "Это тестовое письмо от «42кулибяка42». Если вы его видите — отправка почты настроена.",
+            )
+            print(f"Письмо отправлено на {to_addr} (сервер {SMTP_HOST}:{SMTP_PORT})", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Не удалось отправить письмо: {exc}", flush=True)
+            raise SystemExit(1)
+    else:
+        try:
+            asyncio.run(main())
+        except KeyboardInterrupt:
+            pass

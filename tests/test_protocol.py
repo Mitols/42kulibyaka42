@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Смоук-тест протокола «42кулибяка42»: HTTP, регистрация по почте с кодом, чат, группы, сигналинг звонков."""
+import asyncio
+import json
+import re
+import sys
+import time
+import urllib.request
+
+from websockets.asyncio.client import connect
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
+WS = BASE.replace("http://", "ws://").replace("https://", "wss://") + "/ws"
+
+SUF = str(int(time.time() * 1000))[-7:]
+A = f"Аня{SUF}"
+B = f"Боб{SUF}"
+C = f"Вера{SUF}"
+A_LOW, B_LOW, C_LOW = A.lower(), B.lower(), C.lower()
+EMAIL_A = f"anya{SUF}@example.com"
+EMAIL_B = f"bob{SUF}@example.com"
+EMAIL_C = f"vera{SUF}@example.com"
+PASSWORD = "pass1234"
+
+
+async def recv_json(ws, timeout=3):
+    raw = await asyncio.wait_for(ws.recv(), timeout)
+    return json.loads(raw)
+
+
+async def recv_until(ws, kind, pred=None, timeout=3):
+    while True:
+        msg = await recv_json(ws, timeout)
+        if msg.get("type") == kind and (pred is None or pred(msg)):
+            return msg
+
+
+async def recv_auth_result(ws, timeout=3):
+    while True:
+        msg = await recv_json(ws, timeout)
+        if msg.get("type") in ("code_sent", "welcome", "auth_error"):
+            return msg
+
+
+def mailbox_code(email_addr, timeout=3):
+    """Берём последнее письмо для адреса из локального почтового ящика (/api/mailbox)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with urllib.request.urlopen(BASE + "/api/mailbox", timeout=5) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        for item in data.get("messages", []):
+            if item.get("to", "").lower() == email_addr.lower():
+                m = re.search(r"\b(\d{6})\b", item.get("body", ""))
+                if m:
+                    return m.group(1)
+        time.sleep(0.15)
+    raise AssertionError(f"письмо с кодом для {email_addr} не найдено в локальной почте")
+
+
+async def register(ws, name, email, password=PASSWORD):
+    await ws.send(json.dumps({"type": "register-start", "name": name, "email": email, "password": password}))
+    msg = await recv_auth_result(ws)
+    assert msg["type"] == "code_sent", msg
+    assert msg["email"] == email.lower(), msg
+    code = mailbox_code(email)
+    if "devCode" in msg:
+        assert msg["devCode"] == code, (msg, code)
+    await ws.send(json.dumps({"type": "register-verify", "email": email, "code": code}))
+    welcome = await recv_until(ws, "welcome")
+    assert welcome["me"] == name and welcome["email"] == email.lower(), welcome
+    return welcome
+
+
+async def main():
+    # HTTP: страницы и почтовый ящик
+    with urllib.request.urlopen(BASE + "/", timeout=5) as r:
+        html = r.read().decode("utf-8")
+        assert r.status == 200 and "42кулибяка42" in html, "название в index.html"
+    with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
+        assert r.read() == b"ok"
+    with urllib.request.urlopen(BASE + "/api/config", timeout=5) as r:
+        cfg = json.loads(r.read())
+        assert cfg["iceServers"] and cfg.get("mailMode") in ("local", "smtp", "disabled"), cfg
+    with urllib.request.urlopen(BASE + "/mailbox", timeout=5) as r:
+        assert r.status == 200 and "Локальная почта" in r.read().decode("utf-8")
+
+    async with connect(WS) as alice, connect(WS) as bob, connect(WS) as vera:
+        # --- регистрация Ани с кодом из почты ---
+        await alice.send(json.dumps({"type": "register-start", "name": A, "email": EMAIL_A, "password": PASSWORD}))
+        sent = await recv_auth_result(alice)
+        assert sent["type"] == "code_sent", sent
+        code = mailbox_code(EMAIL_A)
+
+        # неверный код -> ошибка, попытки расходуются
+        await alice.send(json.dumps({"type": "register-verify", "email": EMAIL_A, "code": "000000" if code != "000000" else "111111"}))
+        bad = await recv_auth_result(alice)
+        assert bad["type"] == "auth_error" and bad["error"] == "bad_code" and bad["attemptsLeft"] == 4, bad
+        # код не из 6 цифр / не тот e-mail
+        await alice.send(json.dumps({"type": "register-verify", "email": "nobody@example.com", "code": code}))
+        exp = await recv_auth_result(alice)
+        assert exp["error"] == "code_expired", exp
+        # правильный код
+        await alice.send(json.dumps({"type": "register-verify", "email": EMAIL_A.upper(), "code": code}))
+        wa = await recv_until(alice, "welcome")
+        assert wa["me"] == A and wa["email"] == EMAIL_A and wa["token"]
+        alice_token = wa["token"]
+        assert isinstance(wa["groups"], list)
+
+        # повторная заявка с занятым именем / почтой / плохой почтой
+        async with connect(WS) as temp:
+            await temp.send(json.dumps({"type": "register-start", "name": A_LOW, "email": f"x{SUF}@example.com", "password": PASSWORD}))
+            e1 = await recv_auth_result(temp)
+            assert e1["error"] == "name_taken", e1
+            await temp.send(json.dumps({"type": "register-start", "name": f"Temp{SUF}", "email": EMAIL_A, "password": PASSWORD}))
+            e2 = await recv_auth_result(temp)
+            assert e2["error"] == "email_taken", e2
+            await temp.send(json.dumps({"type": "register-start", "name": f"Temp{SUF}", "email": "not-an-email", "password": PASSWORD}))
+            e3 = await recv_auth_result(temp)
+            assert e3["error"] == "bad_email", e3
+            await temp.send(json.dumps({"type": "register", "name": f"Temp{SUF}", "password": PASSWORD}))
+            e4 = await recv_auth_result(temp)
+            assert e4["error"] == "email_required", e4
+            # неверный пароль при входе
+            await temp.send(json.dumps({"type": "login", "name": A, "password": "wrong"}))
+            e5 = await recv_auth_result(temp)
+            assert e5["error"] == "bad_credentials", e5
+
+        wb = await register(bob, B, EMAIL_B)
+        assert any(u["name"] == A and u["online"] for u in wb["users"]), wb
+        p1 = await recv_until(alice, "presence_update", lambda m: any(u["name"] == B for u in m["users"]))
+        assert any(u["name"] == B and u["online"] for u in p1["users"])
+        await register(vera, C, EMAIL_C)
+
+        # --- личный чат ---
+        await alice.send(json.dumps({"type": "message", "to": B_LOW, "text": "Привет, Боб!", "tempId": "t1"}))
+        echo = await recv_until(alice, "message")
+        assert echo["from"] == A and echo["to"] == B and echo["tempId"] == "t1", echo
+        got = await recv_until(bob, "message")
+        assert got["text"] == "Привет, Боб!" and got["from"] == A and got["id"] == echo["id"]
+
+        await bob.send(json.dumps({"type": "typing", "to": A}))
+        typ = await recv_until(alice, "typing")
+        assert typ["from"] == B
+        await bob.send(json.dumps({"type": "message", "to": A, "text": "Привет!", "tempId": "t2"}))
+        got2 = await recv_until(alice, "message")
+        assert got2["from"] == B and got2["text"] == "Привет!"
+
+        await alice.send(json.dumps({"type": "history", "with": B}))
+        hist = await recv_until(alice, "history")
+        assert [m["text"] for m in hist["messages"]] == ["Привет, Боб!", "Привет!"], hist
+
+        # --- группы: создание ---
+        await alice.send(json.dumps({"type": "group-create", "name": "Наша компания", "members": [B_LOW, "нет такого"], "tempId": "g1"}))
+        created_a = await recv_until(alice, "group_created")
+        gid = created_a["group"]["id"]
+        assert created_a["group"]["members"] == [A, B], created_a
+        created_b = await recv_until(bob, "group_created")
+        assert created_b["group"]["id"] == gid and created_b["group"]["members"] == [A, B]
+
+        # не-участник не может писать в группу
+        await vera.send(json.dumps({"type": "message", "groupId": gid, "text": "я не в группе", "tempId": "x1"}))
+        await vera.send(json.dumps({"type": "history", "groupId": gid}))
+        try:
+            leak = await recv_until(vera, "message", timeout=0.6)
+            raise AssertionError(f"Вера не должна получать доступ к группе: {leak}")
+        except asyncio.TimeoutError:
+            pass
+
+        await alice.send(json.dumps({"type": "message", "groupId": gid, "text": "Всем привет!", "tempId": "g2"}))
+        echo_g = await recv_until(alice, "message")
+        assert echo_g["groupId"] == gid and echo_g["tempId"] == "g2", echo_g
+        got_g = await recv_until(bob, "message")
+        assert got_g["groupId"] == gid and got_g["text"] == "Всем привет!" and got_g["from"] == A
+
+        await bob.send(json.dumps({"type": "typing", "groupId": gid}))
+        gt = await recv_until(alice, "group_typing")
+        assert gt["groupId"] == gid and gt["from"] == B
+
+        await bob.send(json.dumps({"type": "history", "groupId": gid}))
+        gh = await recv_until(bob, "history")
+        assert gh["groupId"] == gid and [m["text"] for m in gh["messages"]] == ["Всем привет!"], gh
+
+        # добавление участника
+        await bob.send(json.dumps({"type": "group-add", "groupId": gid, "members": [C_LOW], "reqId": "r1"}))
+        upd_a = await recv_until(alice, "group_updated", lambda m: m["group"]["members"] == [A, B, C])
+        assert upd_a["group"]["id"] == gid
+        upd_c = await recv_until(vera, "group_updated")
+        assert upd_c["group"]["id"] == gid and C in upd_c["group"]["members"]
+        sysmsg = await recv_until(vera, "message", lambda m: m.get("system"))
+        assert sysmsg.get("system") and sysmsg["groupId"] == gid and C in sysmsg["text"], sysmsg
+        added_ack = await recv_until(bob, "group_added")
+        assert added_ack["groupId"] == gid and added_ack["reqId"] == "r1", added_ack
+
+        await vera.send(json.dumps({"type": "message", "groupId": gid, "text": "Привет всем!", "tempId": "g3"}))
+        await recv_until(vera, "message", lambda m: m.get("tempId") == "g3")
+        got_v = await recv_until(alice, "message", lambda m: m.get("text") == "Привет всем!")
+        assert got_v["from"] == C
+
+        # --- групповой звонок (сигналинг) ---
+        call_id = "gcall-1"
+        await alice.send(json.dumps({"type": "group-call-start", "groupId": gid, "callId": call_id, "media": "video"}))
+        ok = await recv_until(alice, "group-call-start-ok")
+        assert ok["callId"] == call_id and ok["members"] == [A], ok
+        inv_b = await recv_until(bob, "group-call-started")
+        assert inv_b["callId"] == call_id and inv_b["from"] == A and inv_b["media"] == "video"
+        inv_c = await recv_until(vera, "group-call-started")
+        assert inv_c["callId"] == call_id
+
+        # Боб присоединяется, Аня получает уведомление; сколько угодно "слушателей" не мешает
+        await bob.send(json.dumps({"type": "group-call-join", "groupId": gid, "callId": call_id, "media": "video"}))
+        jb = await recv_until(bob, "group-call-joined")
+        assert sorted(jb["members"]) == sorted([A, B]), jb
+        joined_b = await recv_until(alice, "group-call-member-joined")
+        assert joined_b["user"] == B
+
+        # pair A <-> B: offer/answer/ice с groupId
+        await alice.send(json.dumps({"type": "call-offer", "to": B, "callId": call_id, "groupId": gid, "asInitiator": True, "sdp": {"type": "offer", "sdp": "a-offer"}}))
+        offer_b = await recv_until(bob, "call-offer")
+        assert offer_b["from"] == A and offer_b["groupId"] == gid and offer_b["sdp"]["sdp"] == "a-offer"
+        await bob.send(json.dumps({"type": "call-answer", "to": A, "callId": call_id, "groupId": gid, "asInitiator": False, "sdp": {"type": "answer", "sdp": "b-answer"}}))
+        ans_a = await recv_until(alice, "call-answer")
+        assert ans_a["from"] == B and ans_a["groupId"] == gid and ans_a["sdp"]["sdp"] == "b-answer"
+        await alice.send(json.dumps({"type": "ice", "to": B, "callId": call_id, "groupId": gid, "candidate": {"candidate": "cand-a"}}))
+        ice_b = await recv_until(bob, "ice")
+        assert ice_b["from"] == A and ice_b["groupId"] == gid and ice_b["candidate"]["candidate"] == "cand-a"
+
+        # Вера присоединяется, затем выходит
+        await vera.send(json.dumps({"type": "group-call-join", "groupId": gid, "callId": call_id, "media": "video"}))
+        jc = await recv_until(vera, "group-call-joined")
+        assert sorted(jc["members"]) == sorted([A, B, C]), jc
+        b_sees_c = await recv_until(bob, "group-call-member-joined")
+        assert b_sees_c["user"] == C
+        await vera.send(json.dumps({"type": "group-call-leave", "groupId": gid, "callId": call_id}))
+        left_a = await recv_until(alice, "group-call-member-left")
+        assert left_a["user"] == C
+        # Боб выходит, остаётся Аня — звонок ещё идёт, затем Аня завершает
+        await bob.send(json.dumps({"type": "group-call-leave", "groupId": gid, "callId": call_id}))
+        left_b = await recv_until(alice, "group-call-member-left", lambda m: m["user"] == B)
+        assert left_b["callId"] == call_id
+        await alice.send(json.dumps({"type": "group-call-leave", "groupId": gid, "callId": call_id}))
+
+        # --- звонок отменён, пока приглашённые не ответили: им приходит group-call-ended ---
+        cid2 = "gcall-2"
+        await alice.send(json.dumps({"type": "group-call-start", "groupId": gid, "callId": cid2, "media": "audio"}))
+        ok2 = await recv_until(alice, "group-call-start-ok")
+        assert ok2["callId"] == cid2
+        inv_b2 = await recv_until(bob, "group-call-started", lambda m: m["callId"] == cid2)
+        inv_c2 = await recv_until(vera, "group-call-started", lambda m: m["callId"] == cid2)
+        assert inv_b2["from"] == A and inv_c2["from"] == A
+        await alice.send(json.dumps({"type": "group-call-leave", "groupId": gid, "callId": cid2}))
+        ended_b = await recv_until(bob, "group-call-ended", lambda m: m["callId"] == cid2)
+        ended_c = await recv_until(vera, "group-call-ended", lambda m: m["callId"] == cid2)
+        assert ended_b["groupId"] == gid and ended_c["groupId"] == gid
+
+        # --- личный звонок (регрессия) ---
+        await alice.send(json.dumps({"type": "call-offer", "to": B, "callId": "call-1", "media": "audio", "sdp": {"type": "offer", "sdp": "v=0"}}))
+        off = await recv_until(bob, "call-offer")
+        assert off["from"] == A and off["callId"] == "call-1" and not off.get("groupId")
+        await bob.send(json.dumps({"type": "call-answer", "to": A, "callId": "call-1", "sdp": {"type": "answer", "sdp": "v=0"}}))
+        ans = await recv_until(alice, "call-answer")
+        assert ans["from"] == B and ans["callId"] == "call-1"
+        await alice.send(json.dumps({"type": "call-end", "to": B, "callId": "call-1"}))
+        end = await recv_until(bob, "call-end")
+        assert end["from"] == A and end["callId"] == "call-1"
+
+        # --- выход из группы ---
+        await bob.send(json.dumps({"type": "group-leave", "groupId": gid}))
+        left_b_self = await recv_until(bob, "group_left")
+        assert left_b_self["groupId"] == gid
+        upd_a2 = await recv_until(alice, "group_updated", lambda m: m["group"]["id"] == gid and m["group"]["members"] == [A, C])
+        assert upd_a2["group"]["members"] == [A, C]
+        sys_a = await recv_until(alice, "message", lambda m: m.get("text") == f"{B} покинул(а) группу")
+        assert sys_a.get("system"), sys_a
+        # Боб больше не может писать в группу
+        await bob.send(json.dumps({"type": "message", "groupId": gid, "text": "я вышел", "tempId": "g4"}))
+        try:
+            await recv_until(alice, "message", pred=lambda m: m.get("text") == "я вышел", timeout=0.6)
+            raise AssertionError("вышедший участник не должен писать в группу")
+        except asyncio.TimeoutError:
+            pass
+
+        # --- вход по почте выкидывает старое соединение, возврат по токену ---
+        async with connect(WS) as temp2:
+            await temp2.send(json.dumps({"type": "login", "name": EMAIL_A, "password": PASSWORD}))
+            wtemp = await recv_until(temp2, "welcome")
+            assert wtemp["me"] == A and wtemp["email"] == EMAIL_A
+            kicked = await recv_until(alice, "auth_error")
+            assert kicked["error"] == "kicked", kicked
+            async with connect(WS) as alice_token_conn:
+                await alice_token_conn.send(json.dumps({"type": "auth", "token": alice_token}))
+                wt = await recv_until(alice_token_conn, "welcome")
+                assert wt["me"] == A and any(g["id"] == gid for g in wt["groups"]), wt
+
+        # неверный токен
+        async with connect(WS) as anon:
+            await anon.send(json.dumps({"type": "auth", "token": "wrong-token"}))
+            ae = await recv_until(anon, "auth_error")
+            assert ae["error"] == "invalid_token"
+
+        # нет доступа к файлам вне public
+        try:
+            urllib.request.urlopen(BASE + "/..%2fserver.py", timeout=5)
+            raise AssertionError("path traversal должен быть запрещён")
+        except urllib.error.HTTPError as e:
+            assert e.code in (403, 404), e.code
+
+    # Боб офлайн -> личный звонок получает call-failed; вход по почте снова
+    await asyncio.sleep(0.2)
+    async with connect(WS) as a4:
+        await a4.send(json.dumps({"type": "login", "name": EMAIL_A, "password": PASSWORD}))
+        w4 = await recv_until(a4, "welcome")
+        assert w4["me"] == A and any(g["id"] == gid for g in w4["groups"]), w4
+        await a4.send(json.dumps({"type": "call-offer", "to": B, "callId": "call-3", "media": "audio", "sdp": {}}))
+        failed = await recv_until(a4, "call-failed")
+        assert failed["reason"] == "offline", failed
+        # имя группы с недопустимыми символами
+        await a4.send(json.dumps({"type": "group-create", "name": "   "}))
+        ge = await recv_until(a4, "group_error")
+        assert ge["error"] == "bad_group_name", ge
+        # группа только для приглашённых
+        await a4.send(json.dumps({"type": "group-create", "name": "Закрытая", "members": []}))
+        g2 = await recv_until(a4, "group_created")
+        gid2 = g2["group"]["id"]
+    async with connect(WS) as b4:
+        await b4.send(json.dumps({"type": "login", "name": B, "password": PASSWORD}))
+        await recv_until(b4, "welcome")
+        await b4.send(json.dumps({"type": "message", "groupId": gid2, "text": "незваный", "tempId": "z1"}))
+        await b4.send(json.dumps({"type": "history", "groupId": gid2}))
+        await b4.send(json.dumps({"type": "group-add", "groupId": gid2, "members": [B]}))
+        ge2 = await recv_until(b4, "group_error")
+        assert ge2["error"] == "not_member", ge2
+        await b4.send(json.dumps({"type": "group-leave", "groupId": gid2}))
+        ge3 = await recv_until(b4, "group_error")
+        assert ge3["error"] == "not_member", ge3
+
+    print("ALL PROTOCOL TESTS PASSED")
+
+
+asyncio.run(main())
