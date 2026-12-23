@@ -325,13 +325,19 @@ def send_via_brevo(to_addr, subject, body):
         raise RuntimeError(f"Brevo HTTP {exc.code}: {detail}") from exc
 
 
+LAST_MAIL_ERROR = ""
+
+
 async def deliver_email(to_addr, subject, body):
+    global LAST_MAIL_ERROR
     if MAIL_MODE == "brevo":
         for attempt in range(2):
             try:
                 await asyncio.to_thread(send_via_brevo, to_addr, subject, body)
+                LAST_MAIL_ERROR = ""
                 return True
             except Exception as exc:  # noqa: BLE001 — сеть/API Brevo
+                LAST_MAIL_ERROR = f"Brevo: {exc}"
                 print(f"[mail] ошибка отправки (Brevo) {to_addr}: {exc}", flush=True)
                 if attempt == 0:
                     await asyncio.sleep(1.0)
@@ -340,13 +346,16 @@ async def deliver_email(to_addr, subject, body):
         for attempt in range(2):
             try:
                 await asyncio.to_thread(send_via_smtp, to_addr, subject, body)
+                LAST_MAIL_ERROR = ""
                 return True
             except Exception as exc:  # noqa: BLE001 — сеть/авторизация SMTP
+                LAST_MAIL_ERROR = f"SMTP: {exc}"
                 print(f"[mail] ошибка отправки {to_addr}: {exc}", flush=True)
                 if attempt == 0:
                     await asyncio.sleep(1.0)
         return False
     write_local_mail(to_addr, subject, body)
+    LAST_MAIL_ERROR = ""
     return True
 
 
@@ -373,7 +382,8 @@ def smtp_diag():
     import socket
 
     if MAIL_MODE == "brevo":
-        info = {"mode": "brevo", "api_key_len": len(BREVO_API_KEY), "sender": MAIL_SENDER_EMAIL, "db": db_diag()}
+        info = {"mode": "brevo", "api_key_len": len(BREVO_API_KEY), "sender": MAIL_SENDER_EMAIL,
+                "db": db_diag(), "last_mail_error": LAST_MAIL_ERROR}
         try:
             import urllib.error
             import urllib.request
@@ -413,6 +423,7 @@ def smtp_diag():
         "from": SMTP_FROM,
         "pass_len": len(SMTP_PASS),
         "db": db_diag(),
+        "last_mail_error": LAST_MAIL_ERROR,
     }
     if MAIL_MODE != "smtp":
         info["ok"] = False
