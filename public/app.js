@@ -2618,6 +2618,18 @@
 
   // ------------------------------------------------------------------ Старт
 
+  const bgVideo = $('bg-video');
+  if (bgVideo) {
+    bgVideo.muted = true;
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduceMotion) {
+      const tryPlay = () => { if (bgVideo.paused) bgVideo.play().catch(() => {}); };
+      tryPlay();
+      document.addEventListener('pointerdown', tryPlay, { passive: true });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) tryPlay(); });
+    }
+  }
+
   startMascot();
   setAuthMode('login');
   loadConfig().then(() => {

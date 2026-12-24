@@ -113,6 +113,10 @@ CONTENT_TYPES = {
     ".jpeg": "image/jpeg",
     ".ico": "image/x-icon",
     ".webmanifest": "application/manifest+json",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain; charset=utf-8",
 }
 DEFAULT_TYPE = "application/octet-stream"
 
@@ -1510,7 +1514,41 @@ async def process_request(connection, request):
     except OSError:
         return http_response(500, "Internal Server Error", b"Internal Server Error")
 
-    return http_response(200, "OK", body, CONTENT_TYPES.get(target.suffix.lower(), DEFAULT_TYPE))
+    ctype = CONTENT_TYPES.get(target.suffix.lower(), DEFAULT_TYPE)
+    rng = request.headers.get("Range")
+    if rng and rng.startswith("bytes="):
+        spec = rng[6:].split(",")[0].strip()
+        start_s, _, end_s = spec.partition("-")
+        total = len(body)
+        try:
+            if start_s == "":
+                length = int(end_s)
+                start = max(0, total - length)
+                end = total - 1
+            else:
+                start = int(start_s)
+                end = int(end_s) if end_s else total - 1
+            if start < 0 or start > end or start >= total:
+                raise ValueError
+            end = min(end, total - 1)
+        except ValueError:
+            return Response(
+                416,
+                "Range Not Satisfiable",
+                Headers([("Content-Range", f"bytes */{total}"), ("Content-Length", "0")]),
+                b"",
+            )
+        chunk = body[start:end + 1]
+        headers = [
+            ("Content-Type", ctype),
+            ("Content-Length", str(len(chunk))),
+            ("Content-Range", f"bytes {start}-{end}/{total}"),
+            ("Accept-Ranges", "bytes"),
+            ("Cache-Control", "no-cache"),
+        ]
+        return Response(206, "Partial Content", Headers(headers), chunk)
+
+    return http_response(200, "OK", body, ctype, [("Accept-Ranges", "bytes")])
 
 
 async def main():

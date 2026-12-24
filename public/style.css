@@ -27,6 +27,30 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* ---------- Фон-видео ---------- */
+.bg-video {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  object-fit: cover;
+  z-index: 0;
+  pointer-events: none;
+  background: #070d18;
+}
+
+.bg-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 600px at 20% 15%, rgba(91, 130, 255, 0.16), transparent 60%),
+    radial-gradient(900px 700px at 85% 85%, rgba(124, 92, 255, 0.14), transparent 60%),
+    linear-gradient(180deg, rgba(5, 10, 20, 0.42), rgba(5, 10, 20, 0.62));
+}
+
 [hidden] { display: none !important; }
 
 button, input, textarea { font: inherit; color: inherit; }
@@ -158,10 +182,7 @@ body.in-call .toast { top: 76px; }
   justify-content: center;
   padding: 20px;
   overflow-y: auto;
-  background:
-    radial-gradient(600px 400px at 15% 10%, rgba(91, 130, 255, 0.22), transparent 60%),
-    radial-gradient(600px 500px at 90% 90%, rgba(124, 92, 255, 0.2), transparent 60%),
-    var(--bg);
+  background: transparent;
 }
 
 .auth-card {
@@ -256,6 +277,8 @@ body.in-call .toast { top: 76px; }
 
 /* ---------- Каркас приложения ---------- */
 .app {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: 320px 1fr;
   height: 100vh;
@@ -264,7 +287,9 @@ body.in-call .toast { top: 76px; }
 
 /* ---------- Боковая панель ---------- */
 .sidebar {
-  background: var(--panel);
+  background: rgba(13, 22, 40, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -391,7 +416,7 @@ body.in-call .toast { top: 76px; }
   min-height: 0;
   background:
     radial-gradient(700px 400px at 80% 0%, rgba(91, 130, 255, 0.08), transparent 60%),
-    #0b1322;
+    rgba(9, 16, 30, 0.42);
 }
 
 .chat-empty {
@@ -852,7 +877,7 @@ body.in-call .toast { top: 76px; }
 }
 
 /* ---------- Маскот на экране входа ---------- */
-.auth { position: relative; }
+.auth { position: relative; z-index: 1; }
 
 .auth-mascot {
   position: absolute;
