@@ -468,6 +468,33 @@
     showCodeError('');
   }
 
+  // ------------------------------------------------------------------ Фоновые видео: вход и мессенджер
+  const bgVideos = { auth: $('bg-video-auth'), app: $('bg-video-app') };
+  const bgReduceMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let bgMode = 'auth';
+
+  function playBgVideo(video) {
+    if (!video || bgReduceMotion) return;
+    video.muted = true;
+    if (video.paused) video.play().catch(() => {});
+  }
+
+  function setBgMode(mode) {
+    bgMode = mode === 'app' ? 'app' : 'auth';
+    Object.keys(bgVideos).forEach((key) => {
+      const video = bgVideos[key];
+      if (!video) return;
+      const active = key === bgMode;
+      video.hidden = !active;
+      if (active) playBgVideo(video);
+      else video.pause();
+    });
+  }
+
+  function resumeBgVideo() {
+    playBgVideo(bgVideos[bgMode]);
+  }
+
   function showAuthScreen() {
     els.app.hidden = true;
     els.auth.hidden = false;
@@ -475,6 +502,7 @@
     els.app.classList.remove('chat-open');
     showAuthFormStage();
     setAuthMode('login');
+    setBgMode('auth');
     startMascot();
   }
 
@@ -912,6 +940,7 @@
     showAuthError('');
     els.auth.hidden = true;
     els.app.hidden = false;
+    setBgMode('app');
 
     els.meName.textContent = state.me;
     paintAvatar(els.meAvatar, state.me);
@@ -2710,17 +2739,10 @@
 
   // ------------------------------------------------------------------ Старт
 
-  const bgVideo = $('bg-video');
-  if (bgVideo) {
-    bgVideo.muted = true;
-    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduceMotion) {
-      const tryPlay = () => { if (bgVideo.paused) bgVideo.play().catch(() => {}); };
-      tryPlay();
-      document.addEventListener('pointerdown', tryPlay, { passive: true });
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) tryPlay(); });
-    }
-  }
+  setBgMode('auth');
+  document.addEventListener('pointerdown', resumeBgVideo, { passive: true });
+  document.addEventListener('keydown', resumeBgVideo);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeBgVideo(); });
 
   startMascot();
   setAuthMode('login');
