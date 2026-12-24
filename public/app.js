@@ -523,6 +523,7 @@
     '42 слава 42 господа хранителя 42',
     'Я потерял гнома — вы не видели?',
     'Я говорю всем «гойда»',
+    'Гномий двор',
   ];
   const MASCOT_INTERVAL_MS = 15000;
   const mascot = { timer: null, firstTimer: null, talkTimer: null, last: -1 };
