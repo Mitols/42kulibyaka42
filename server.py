@@ -524,6 +524,20 @@ def smtp_diag():
             if isinstance(senders, list):
                 info["senders"] = [s.get("email") for s in senders if isinstance(s, dict)]
             try:
+                s_req = urllib.request.Request(
+                    "https://api.brevo.com/v3/senders",
+                    headers={"api-key": BREVO_API_KEY, "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(s_req, timeout=15) as s_resp:
+                    sd = json.loads(s_resp.read().decode("utf-8"))
+                sl = sd.get("senders") if isinstance(sd, dict) else None
+                if isinstance(sl, list):
+                    info["senders_status"] = [
+                        {"email": s.get("email"), "active": s.get("active")} for s in sl if isinstance(s, dict)
+                    ]
+            except Exception as exc:  # noqa: BLE001 — список отправителей не критичен для диагностики
+                info["senders_error"] = f"{type(exc).__name__}: {exc}"
+            try:
                 ev_req = urllib.request.Request(
                     "https://api.brevo.com/v3/smtp/statistics/events?limit=10",
                     headers={"api-key": BREVO_API_KEY, "Accept": "application/json"},
