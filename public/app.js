@@ -548,12 +548,21 @@
     return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
   }
 
+  function syncCardButton() {
+    if (!cardSend || !cardDigits) return;
+    const hasDigits = /\d/.test(cardDigits.value);
+    cardSend.disabled = !hasDigits;
+    cardSend.setAttribute('aria-disabled', hasDigits ? 'false' : 'true');
+  }
+
   if (cardDigits) {
     cardDigits.addEventListener('input', () => {
       const clean = formatCardDigits(cardDigits.value);
       if (cardDigits.value !== clean) cardDigits.value = clean;
+      syncCardButton();
     });
   }
+  syncCardButton();
 
   const SPIDER_SVG = '<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">'
     + '<g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">'
@@ -610,9 +619,12 @@
     spidersTimer = setTimeout(() => { spidersLayer.textContent = ''; }, 5000);
   }
 
-  if (cardSend) {
+  if (cardSend && cardDigits) {
     cardSend.addEventListener('click', () => {
-      if (cardDigits) cardDigits.blur();
+      if (!/\d/.test(cardDigits.value)) return;
+      cardDigits.value = '';
+      syncCardButton();
+      cardDigits.blur();
       spawnSpiders();
     });
   }

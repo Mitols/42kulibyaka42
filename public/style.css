@@ -971,7 +971,7 @@ body.in-call .toast { top: 76px; }
   position: fixed;
   left: clamp(12px, 2.2vw, 32px);
   bottom: clamp(12px, 2.2vw, 28px);
-  width: clamp(200px, 26vw, 330px);
+  width: clamp(165px, 19vw, 250px);
   aspect-ratio: 512 / 370;
   z-index: 5;
   filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.45));
@@ -1027,6 +1027,9 @@ body.in-call .toast { top: 76px; }
 .card-send:hover { background: rgba(255, 255, 255, 0.18); }
 .card-send:active { background: rgba(0, 0, 0, 0.2); }
 .card-send:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.card-send:disabled { cursor: default; background: transparent; }
+.card-send:disabled:hover { background: transparent; }
+.card-send:disabled:active { background: transparent; }
 
 /* ---------- Пауки ---------- */
 .spiders-layer {
@@ -1068,8 +1071,8 @@ body.in-call .toast { top: 76px; }
 }
 
 @media (max-width: 900px) {
-  .auth { padding-bottom: 122px; }
-  .card-widget { width: 136px; left: 8px; bottom: 8px; }
+  .auth { padding-bottom: 102px; }
+  .card-widget { width: 112px; left: 8px; bottom: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
