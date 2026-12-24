@@ -850,3 +850,95 @@ body.in-call .toast { top: 76px; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Маскот на экране входа ---------- */
+.auth { position: relative; }
+
+.auth-mascot {
+  position: absolute;
+  top: clamp(30px, 12vh, 150px);
+  right: clamp(24px, 11vw, 190px);
+  width: clamp(150px, 13vw, 200px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+}
+
+.mascot-face {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 287 / 334;
+  filter: drop-shadow(0 14px 30px rgba(0, 0, 0, 0.5));
+}
+
+.mascot-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.mascot-open { opacity: 0; }
+
+.auth-mascot.talking .mascot-open { animation: mascot-talk 0.3s steps(1, end) infinite; }
+
+@keyframes mascot-talk {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+.mascot-bubble {
+  position: relative;
+  margin-bottom: 12px;
+  max-width: 260px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(27, 40, 70, 0.96);
+  border: 1px solid var(--line);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transform: translateY(8px) scale(0.9);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.mascot-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  background: rgb(27, 40, 70);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.mascot-bubble.show { opacity: 1; transform: translateY(0) scale(1); }
+
+@media (max-width: 900px) {
+  .auth { flex-direction: column; gap: 10px; }
+  .auth-card { order: 2; }
+  .auth-mascot {
+    position: static;
+    order: 1;
+    width: 120px;
+    flex: 0 0 auto;
+    margin-top: 4px;
+  }
+  .mascot-bubble { max-width: 220px; font-size: 13px; padding: 6px 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-mascot.talking .mascot-open { animation: none; }
+  .mascot-bubble { transition: none; }
+}

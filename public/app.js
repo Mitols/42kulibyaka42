@@ -15,6 +15,8 @@
     authSubmit: $('auth-submit'),
     authError: $('auth-error'),
     authHint: $('auth-hint'),
+    mascot: $('auth-mascot'),
+    mascotBubble: $('mascot-bubble'),
     tabLogin: $('tab-login'),
     tabRegister: $('tab-register'),
     codeForm: $('code-form'),
@@ -473,6 +475,63 @@
     els.app.classList.remove('chat-open');
     showAuthFormStage();
     setAuthMode('login');
+    startMascot();
+  }
+
+  // ------------------------------------------------------------------ Маскот на экране входа
+  const MASCOT_PHRASES = [
+    'Привет!!!',
+    '42 всем нашим',
+    'Знай наших',
+    'Кулибяка на связи!',
+    'Заходи, тут свои',
+    'Го в звонок!',
+    'Пароль не подглядывай!',
+    'Регистрируйся, не стесняйся!',
+    '42 — и точка',
+    'О, это ты! Привет!',
+    'Жми «Войти» — и погнали!',
+    'Я тут просто улыбаюсь...',
+  ];
+  const MASCOT_INTERVAL_MS = 15000;
+  const mascot = { timer: null, firstTimer: null, talkTimer: null, last: -1 };
+
+  function mascotCanTalk() {
+    return Boolean(els.auth && !els.auth.hidden && els.mascot && !document.hidden);
+  }
+
+  function mascotNextPhrase() {
+    let i = 0;
+    for (let tries = 0; tries < 8; tries += 1) {
+      i = Math.floor(Math.random() * MASCOT_PHRASES.length);
+      if (i !== mascot.last) break;
+    }
+    mascot.last = i;
+    return MASCOT_PHRASES[i];
+  }
+
+  function mascotTalk() {
+    if (!mascotCanTalk()) return;
+    const phrase = mascotNextPhrase();
+    els.mascotBubble.textContent = phrase;
+    els.mascotBubble.classList.add('show');
+    els.mascot.classList.add('talking');
+    const duration = Math.min(3400, Math.max(1600, 1000 + phrase.length * 60));
+    clearTimeout(mascot.talkTimer);
+    mascot.talkTimer = setTimeout(() => {
+      els.mascot.classList.remove('talking');
+      els.mascotBubble.classList.remove('show');
+    }, duration);
+  }
+
+  function startMascot() {
+    clearInterval(mascot.timer);
+    clearTimeout(mascot.firstTimer);
+    clearTimeout(mascot.talkTimer);
+    els.mascot.classList.remove('talking');
+    els.mascotBubble.classList.remove('show');
+    mascot.firstTimer = setTimeout(mascotTalk, 1200);
+    mascot.timer = setInterval(mascotTalk, MASCOT_INTERVAL_MS);
   }
 
   els.tabLogin.addEventListener('click', () => setAuthMode('login'));
@@ -2556,6 +2615,7 @@
 
   // ------------------------------------------------------------------ Старт
 
+  startMascot();
   setAuthMode('login');
   loadConfig().then(() => {
     const saved = localStorage.getItem(LS_TOKEN);
