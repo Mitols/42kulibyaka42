@@ -965,3 +965,113 @@ body.in-call .toast { top: 76px; }
   .auth-mascot.talking .mascot-open { animation: none; }
   .mascot-bubble { transition: none; }
 }
+
+/* ---------- Карточка в левом нижнем углу экрана входа ---------- */
+.card-widget {
+  position: fixed;
+  left: clamp(12px, 2.2vw, 32px);
+  bottom: clamp(12px, 2.2vw, 28px);
+  width: clamp(200px, 26vw, 330px);
+  aspect-ratio: 512 / 370;
+  z-index: 5;
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.45));
+  container-type: inline-size;
+  user-select: none;
+}
+
+.card-widget-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+
+.card-digits {
+  position: absolute;
+  left: 0;
+  top: 11.9%;
+  width: 100%;
+  height: 18.9%;
+  margin: 0;
+  padding: 0 4%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f4ecd8;
+  font-family: Consolas, "Courier New", ui-monospace, monospace;
+  font-size: 7.4cqw;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: center;
+  caret-color: #f4ecd8;
+  user-select: text;
+}
+.card-digits::placeholder { color: rgba(244, 236, 216, 0.36); }
+.card-digits:focus { background: rgba(255, 255, 255, 0.07); }
+
+.card-send {
+  position: absolute;
+  left: 8%;
+  top: 75.95%;
+  width: 24.6%;
+  height: 11.1%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 5px;
+  transition: background 0.15s ease;
+}
+.card-send:hover { background: rgba(255, 255, 255, 0.18); }
+.card-send:active { background: rgba(0, 0, 0, 0.2); }
+.card-send:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ---------- Пауки ---------- */
+.spiders-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.spider {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--size, 40px);
+  height: var(--size, 40px);
+  color: #0b0b0e;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.55));
+  will-change: transform;
+  animation: spider-crawl var(--dur, 4s) linear var(--delay, 0s) forwards;
+}
+
+.spider-inner {
+  width: 100%;
+  height: 100%;
+  animation: spider-wiggle 0.22s ease-in-out infinite alternate;
+}
+
+.spider svg { display: block; width: 100%; height: 100%; }
+
+@keyframes spider-crawl {
+  from { transform: translate(var(--x0), var(--y0)) rotate(var(--r0, 0deg)); }
+  to { transform: translate(var(--x1), var(--y1)) rotate(var(--r1, 0deg)); }
+}
+
+@keyframes spider-wiggle {
+  from { transform: rotate(-7deg) translateY(-1px); }
+  to { transform: rotate(7deg) translateY(1px); }
+}
+
+@media (max-width: 900px) {
+  .auth { padding-bottom: 122px; }
+  .card-widget { width: 136px; left: 8px; bottom: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spider-inner { animation: none; }
+}

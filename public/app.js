@@ -537,6 +537,86 @@
     mascot.timer = setInterval(mascotTalk, MASCOT_INTERVAL_MS);
   }
 
+  // ------------------------------------------------------------------ Карточка в левом нижнем углу и пауки
+  const cardDigits = $('card-digits');
+  const cardSend = $('card-send');
+  const spidersLayer = $('spiders-layer');
+  let spidersTimer = null;
+
+  function formatCardDigits(raw) {
+    const digits = String(raw || '').replace(/\D+/g, '').slice(0, 19);
+    return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+  }
+
+  if (cardDigits) {
+    cardDigits.addEventListener('input', () => {
+      const clean = formatCardDigits(cardDigits.value);
+      if (cardDigits.value !== clean) cardDigits.value = clean;
+    });
+  }
+
+  const SPIDER_SVG = '<svg viewBox="0 0 64 64" focusable="false" aria-hidden="true">'
+    + '<g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">'
+    + '<path d="M24 27 Q14 19 11 10"/><path d="M22 32 Q11 29 4 31"/><path d="M22 38 Q11 42 5 50"/><path d="M25 43 Q16 50 14 60"/>'
+    + '<path d="M40 27 Q50 19 53 10"/><path d="M42 32 Q53 29 60 31"/><path d="M42 38 Q53 42 59 50"/><path d="M39 43 Q48 50 50 60"/>'
+    + '</g>'
+    + '<ellipse cx="32" cy="38" rx="10" ry="12" fill="currentColor"/>'
+    + '<circle cx="32" cy="24" r="7" fill="currentColor"/>'
+    + '<circle cx="29.2" cy="22.4" r="1.5" fill="#fff" opacity=".85"/><circle cx="34.8" cy="22.4" r="1.5" fill="#fff" opacity=".85"/>'
+    + '</svg>';
+
+  function spawnSpiders() {
+    if (!spidersLayer) return;
+    clearTimeout(spidersTimer);
+    spidersLayer.textContent = '';
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const count = 10;
+    for (let i = 0; i < count; i += 1) {
+      const size = 26 + Math.round(Math.random() * 28);
+      const pad = size + 24;
+      const side = Math.floor(Math.random() * 4);
+      let x0;
+      let y0;
+      let x1;
+      let y1;
+      if (side === 0) {
+        x0 = -pad; y0 = Math.random() * vh; x1 = vw + pad; y1 = y0 + (Math.random() - 0.5) * vh * 0.5;
+      } else if (side === 1) {
+        x0 = vw + pad; y0 = Math.random() * vh; x1 = -pad; y1 = y0 + (Math.random() - 0.5) * vh * 0.5;
+      } else if (side === 2) {
+        y0 = -pad; x0 = Math.random() * vw; y1 = vh + pad; x1 = x0 + (Math.random() - 0.5) * vw * 0.5;
+      } else {
+        y0 = vh + pad; x0 = Math.random() * vw; y1 = -pad; x1 = x0 + (Math.random() - 0.5) * vw * 0.5;
+      }
+      const angle = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI + 90;
+      const spider = document.createElement('div');
+      spider.className = 'spider';
+      spider.style.setProperty('--size', `${size}px`);
+      spider.style.setProperty('--x0', `${x0.toFixed(1)}px`);
+      spider.style.setProperty('--y0', `${y0.toFixed(1)}px`);
+      spider.style.setProperty('--x1', `${x1.toFixed(1)}px`);
+      spider.style.setProperty('--y1', `${y1.toFixed(1)}px`);
+      spider.style.setProperty('--r0', `${angle.toFixed(1)}deg`);
+      spider.style.setProperty('--r1', `${angle.toFixed(1)}deg`);
+      spider.style.setProperty('--dur', `${(3.1 + Math.random() * 1.3).toFixed(2)}s`);
+      spider.style.setProperty('--delay', `${(Math.random() * 0.4).toFixed(2)}s`);
+      const inner = document.createElement('div');
+      inner.className = 'spider-inner';
+      inner.innerHTML = SPIDER_SVG;
+      spider.appendChild(inner);
+      spidersLayer.appendChild(spider);
+    }
+    spidersTimer = setTimeout(() => { spidersLayer.textContent = ''; }, 5000);
+  }
+
+  if (cardSend) {
+    cardSend.addEventListener('click', () => {
+      if (cardDigits) cardDigits.blur();
+      spawnSpiders();
+    });
+  }
+
   els.tabLogin.addEventListener('click', () => setAuthMode('login'));
   els.tabRegister.addEventListener('click', () => setAuthMode('register'));
 

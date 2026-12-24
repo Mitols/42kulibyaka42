@@ -16,6 +16,7 @@
   <div class="bg-shade" aria-hidden="true"></div>
 
   <div id="toast" class="toast" hidden></div>
+  <div id="spiders-layer" class="spiders-layer" aria-hidden="true"></div>
 
   <!-- Экран входа -->
   <section id="auth" class="auth">
@@ -71,6 +72,13 @@
         <img class="mascot-img mascot-closed" src="img/mascot-closed.png" alt="" draggable="false">
         <img class="mascot-img mascot-open" src="img/mascot-open.png" alt="" draggable="false">
       </div>
+    </div>
+
+    <div class="card-widget" id="card-widget">
+      <img class="card-widget-img" src="img/card.png" alt="Карта" width="512" height="370" draggable="false">
+      <input id="card-digits" class="card-digits" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
+             maxlength="23" placeholder="0000 0000 0000 0000" aria-label="Цифры на карте">
+      <button type="button" id="card-send" class="card-send" aria-label="Отправить"></button>
     </div>
   </section>
 
