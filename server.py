@@ -299,6 +299,43 @@ def send_via_smtp(to_addr, subject, body):
             server.send_message(msg)
 
 
+_BREVO_SENDER = {"checked_at": 0.0, "email": ""}
+
+
+def brevo_effective_sender():
+    """Адрес отправителя для Brevo: заданный в настройках, если он подтверждён в аккаунте,
+    иначе первый активный (verified) отправитель. Результат кешируется на 5 минут."""
+    now = time.time()
+    if now - _BREVO_SENDER["checked_at"] < 300 and _BREVO_SENDER["email"]:
+        return _BREVO_SENDER["email"]
+    chosen = ""
+    try:
+        import urllib.request
+
+        req = urllib.request.Request(
+            "https://api.brevo.com/v3/senders",
+            headers={"api-key": BREVO_API_KEY, "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            sd = json.loads(resp.read().decode("utf-8"))
+        active = [
+            s.get("email")
+            for s in (sd.get("senders") or [])
+            if isinstance(s, dict) and s.get("active") and s.get("email")
+        ]
+        if MAIL_SENDER_EMAIL in active:
+            chosen = MAIL_SENDER_EMAIL
+        elif active:
+            chosen = active[0]
+    except Exception:  # noqa: BLE001 — при сбое остаёмся на адресе из настроек
+        pass
+    if chosen:
+        _BREVO_SENDER["checked_at"] = now
+        _BREVO_SENDER["email"] = chosen
+        return chosen
+    return MAIL_SENDER_EMAIL
+
+
 def send_via_brevo(to_addr, subject, body):
     """Отправка письма через HTTPS API Brevo (работает там, где SMTP-порты закрыты)."""
     import urllib.error
@@ -306,7 +343,7 @@ def send_via_brevo(to_addr, subject, body):
 
     payload = json.dumps(
         {
-            "sender": {"name": "42кулибяка42", "email": MAIL_SENDER_EMAIL},
+            "sender": {"name": "42кулибяка42", "email": brevo_effective_sender()},
             "to": [{"email": to_addr}],
             "subject": subject,
             "textContent": body,
@@ -507,6 +544,7 @@ def smtp_diag():
         info = {"mode": "brevo", "api_key_len": len(BREVO_API_KEY), "sender": MAIL_SENDER_EMAIL,
                 "db": db_diag(), "last_mail_error": LAST_MAIL_ERROR}
         try:
+            info["sender_effective"] = brevo_effective_sender()
             import urllib.error
             import urllib.request
 
