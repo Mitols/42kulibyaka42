@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Смоук-тест протокола «42кулибяка42»: HTTP, регистрация по почте с кодом, чат, группы, сигналинг звонков."""
+"""Смоук-тест протокола «кулебяка»: HTTP, регистрация по почте с кодом, чат, группы, сигналинг звонков."""
 import asyncio
 import json
 import re
@@ -75,7 +75,7 @@ async def main():
     # HTTP: страницы и почтовый ящик
     with urllib.request.urlopen(BASE + "/", timeout=5) as r:
         html = r.read().decode("utf-8")
-        assert r.status == 200 and "42кулибяка42" in html, "название в index.html"
+        assert r.status == 200 and "кулебяка" in html, "название в index.html"
     with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
         assert r.read() == b"ok"
     with urllib.request.urlopen(BASE + "/api/config", timeout=5) as r:

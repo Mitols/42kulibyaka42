@@ -196,7 +196,16 @@ body.in-call .toast { top: 76px; }
   text-align: center;
 }
 
-.auth-logo { display: flex; justify-content: center; margin-bottom: 10px; }
+.auth-logo { display: flex; justify-content: center; margin-bottom: 12px; }
+.auth-logo img {
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  object-fit: cover;
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+}
 
 .auth-card h1 { margin: 0; font-size: 26px; letter-spacing: 0.2px; overflow-wrap: anywhere; }
 .tagline { margin: 6px 0 22px; color: var(--muted); font-size: 14px; }
@@ -310,24 +319,13 @@ body.in-call .toast { top: 76px; }
   text-overflow: ellipsis;
 }
 .brand-mark {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 8px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: #e9dbb4 url("img/logo.png") center / cover no-repeat;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   position: relative;
   flex: 0 0 auto;
-}
-.brand-mark::after {
-  content: "42";
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0;
 }
 
 .me {

@@ -1803,7 +1803,7 @@
     els.incomingType.textContent = msg.media === 'video' ? 'Входящий видеозвонок' : 'Входящий звонок';
     els.incoming.hidden = false;
     startRingtone();
-    startTitleAlert(`${msg.from} звонит — 42кулибяка42`);
+    startTitleAlert(`${msg.from} звонит — кулебяка`);
   }
 
   function hideIncoming(showCancelToast) {
@@ -2388,7 +2388,7 @@
     els.incomingType.textContent = `${msg.from} · ${media === 'video' ? 'Групповой видеозвонок' : 'Групповой звонок'}`;
     els.incoming.hidden = false;
     startRingtone();
-    startTitleAlert(`${msg.from} звонит в «${g.name}» — 42кулибяка42`);
+    startTitleAlert(`${msg.from} звонит в «${g.name}» — кулебяка`);
   }
 
   async function joinGroupCall(inc) {

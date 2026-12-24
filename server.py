@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""42кулибяка42 — мессенджер с личными чатами, группами и WebRTC-звонками.
+"""кулебяка — мессенджер с личными чатами, группами и WebRTC-звонками.
 
 Один процесс обслуживает и статические файлы, и WebSocket-сигналинг.
 Запуск:  python server.py   (порт задаётся переменной окружения PORT, по умолчанию 8000)
@@ -347,7 +347,7 @@ def send_via_brevo(to_addr, subject, body):
 
     payload = json.dumps(
         {
-            "sender": {"name": "42кулибяка42", "email": brevo_effective_sender()},
+            "sender": {"name": "кулебяка", "email": brevo_effective_sender()},
             "to": [{"email": to_addr}],
             "subject": subject,
             "textContent": body,
@@ -426,7 +426,7 @@ def send_via_notisend(to_addr, subject, body):
     payload = json.dumps(
         {
             "from_email": MAIL_SENDER_EMAIL,
-            "from_name": "42кулибяка42",
+            "from_name": "кулебяка",
             "to": to_addr,
             "subject": subject,
             "text": body,
@@ -672,7 +672,7 @@ def smtp_diag():
 def mail_body(code, name):
     return (
         "Здравствуйте!\n\n"
-        f"Ваш код подтверждения почты для «42кулибяка42»: {code}\n\n"
+        f"Ваш код подтверждения почты для «кулебяка»: {code}\n\n"
         f"Введите эти цифры на сайте {name}, чтобы подтвердить, что почта ваша.\n"
         "Код действует 15 минут. Если вы не регистрировались — просто проигнорируйте письмо.\n"
     )
@@ -844,7 +844,7 @@ async def handle_auth(ws, msg):
         save_db()
         ok = await deliver_email(
             email_addr,
-            f"Код подтверждения — 42кулибяка42",
+            f"Код подтверждения — кулебяка",
             mail_body(code, name),
         )
         if not ok:
@@ -1456,7 +1456,7 @@ def mailbox_page():
         body = "".join(parts)
     html = f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Локальная почта — 42кулибяка42</title>
+<title>Локальная почта — кулебяка</title>
 <style>
 body{{font-family:Segoe UI,system-ui,Arial,sans-serif;background:#0a1120;color:#e9effc;margin:0;padding:24px}}
 h1{{font-size:20px;margin:0 0 6px}}
@@ -1465,7 +1465,7 @@ article.mail{{background:#121e36;border:1px solid rgba(255,255,255,.1);border-ra
 .meta{{display:flex;justify-content:space-between;gap:10px;color:#8c9dbd;font-size:12.5px;flex-wrap:wrap}}
 .subj{{font-weight:650;margin:6px 0 8px}}
 pre{{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.45;margin:0}}
-</style></head><body><h1>Локальная почта 42кулибяка42</h1>
+</style></head><body><h1>Локальная почта кулебяка</h1>
 <p class="hint">Демонстрационный почтовый ящик: сюда попадают письма, пока не настроена настоящая отправка (SMTP). Это имитация почты для проверки регистрации.</p>
 {body}</body></html>"""
     return html.encode("utf-8")
@@ -1571,7 +1571,7 @@ async def main():
             "local": f"локальная почта → http://localhost:{PORT}/mailbox",
             "disabled": "почта отключена",
         }[MAIL_MODE]
-        print(f"42кулибяка42 запущен: http://localhost:{PORT}  (порт {PORT}, слушаю {HOST}; почта: {mode_text})", flush=True)
+        print(f"кулебяка запущен: http://localhost:{PORT}  (порт {PORT}, слушаю {HOST}; почта: {mode_text})", flush=True)
         await asyncio.Future()
 
 
@@ -1584,8 +1584,8 @@ if __name__ == "__main__":
             print("Почта не настроена: заполните smtp.json (host, user, pass) или NOTISEND_API_TOKEN / BREVO_API_KEY / SMTP2GO_API_KEY и повторите.", flush=True)
             raise SystemExit(2)
         try:
-            subject = "Тест почты — 42кулибяка42"
-            body = "Это тестовое письмо от «42кулибяка42». Если вы его видите — отправка почты настроена."
+            subject = "Тест почты — кулебяка"
+            body = "Это тестовое письмо от «кулебяка». Если вы его видите — отправка почты настроена."
             if MAIL_MODE == "notisend":
                 send_via_notisend(to_addr, subject, body)
                 print(f"Письмо отправлено на {to_addr} (NotiSend API, от {MAIL_SENDER_EMAIL})", flush=True)
