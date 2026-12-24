@@ -523,6 +523,21 @@ def smtp_diag():
             senders = acc.get("senders")
             if isinstance(senders, list):
                 info["senders"] = [s.get("email") for s in senders if isinstance(s, dict)]
+            try:
+                ev_req = urllib.request.Request(
+                    "https://api.brevo.com/v3/smtp/statistics/events?limit=10",
+                    headers={"api-key": BREVO_API_KEY, "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(ev_req, timeout=15) as ev_resp:
+                    ev = json.loads(ev_resp.read().decode("utf-8"))
+                events = ev.get("events") if isinstance(ev, dict) else None
+                if isinstance(events, list):
+                    info["events"] = [
+                        {k: e.get(k) for k in ("email", "event", "reason", "subject", "date") if e.get(k) is not None}
+                        for e in events[:10] if isinstance(e, dict)
+                    ]
+            except Exception as exc:  # noqa: BLE001 — журнал не критичен для диагностики
+                info["events_error"] = f"{type(exc).__name__}: {exc}"
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
