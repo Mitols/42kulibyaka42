@@ -5,6 +5,7 @@
 Запуск:  python server.py   (порт задаётся переменной окружения PORT, по умолчанию 8000)
 """
 import asyncio
+import base64
 import email.message
 import hashlib
 import json
@@ -37,6 +38,12 @@ MAX_TEXT = 4000
 MAX_GROUP_NAME = 40
 MAX_BIO = 200
 MAX_AVATAR_LEN = 120_000
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+UPLOAD_DIR = DATA_DIR / "uploads"
+UPLOAD_IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp", "bmp"}
+UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{24}\.(?:png|jpe?g|gif|webp|bmp|bin)$")
+UPLOAD_URL_RE = re.compile(r"^/uploads/[0-9a-f]{24}\.(?:png|jpe?g|gif|webp|bmp|bin)$")
+UPLOAD_MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "bmp": "image/bmp"}
 AVATAR_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$")
 USERNAME_DIGITS = 8
 RESERVED_USERNAMES = {"mitols": "@42424242"}
@@ -776,6 +783,7 @@ def public_users():
             "name": entry["name"],
             "username": entry.get("username", ""),
             "online": entry["name"] in connections,
+            "lastSeen": int(entry.get("lastSeen", 0) or 0),
             "bio": entry.get("bio", ""),
             "avatar": entry.get("avatar", ""),
         }
@@ -1066,15 +1074,86 @@ def store_message(rec):
     save_db()
 
 
+def normalize_attachment(a):
+    """Проверяет вложение сообщения: оно должно ссылаться на загруженный нами файл."""
+    if not isinstance(a, dict):
+        return None
+    url = str(a.get("url") or "")
+    if not UPLOAD_URL_RE.match(url):
+        return None
+    ext = url.rsplit(".", 1)[-1].lower()
+    kind = "image" if (a.get("kind") == "image" and ext in UPLOAD_IMAGE_EXTS) else "file"
+    name = str(a.get("name") or "файл").replace("\x00", "").strip()[:120] or "файл"
+    try:
+        size = max(0, min(int(a.get("size") or 0), MAX_UPLOAD_BYTES))
+    except (TypeError, ValueError):
+        size = 0
+    mime = str(a.get("mime") or "")[:100]
+    if kind == "image" and not mime:
+        mime = UPLOAD_MIME.get(ext, "image/png")
+    return {"url": url, "name": name, "size": size, "mime": mime, "kind": kind}
+
+
+def save_upload_file(entry, name, mime, data_url):
+    """Сохраняет файл из data-URL в каталог загрузок; возвращает (attachment, error)."""
+    name = str(name or "файл").replace("\x00", "").strip()[:120] or "файл"
+    mime = str(mime or "").strip().lower()[:100]
+    data = str(data_url or "")
+    if not data:
+        return None, "empty"
+    if data.startswith("data:"):
+        header, _, data = data.partition(",")
+        if not mime and ";" in header:
+            mime = header[5:].split(";")[0].strip().lower()
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except Exception:  # noqa: BLE001
+        return None, "bad_data"
+    if not raw:
+        return None, "empty"
+    if len(raw) > MAX_UPLOAD_BYTES:
+        return None, "too_large"
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    is_image = ext in UPLOAD_IMAGE_EXTS and (not mime or mime.startswith("image/"))
+    stored_ext = ext if is_image else "bin"
+    fid = secrets.token_hex(12)
+    filename = fid + "." + stored_ext
+    try:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        (UPLOAD_DIR / filename).write_bytes(raw)
+    except OSError:
+        return None, "save_failed"
+    if is_image:
+        kind = "image"
+        if not mime or not mime.startswith("image/"):
+            mime = UPLOAD_MIME.get(ext, "image/png")
+    else:
+        kind = "file"
+        if not mime:
+            mime = "application/octet-stream"
+    return {"url": "/uploads/" + filename, "name": name, "size": len(raw), "mime": mime, "kind": kind}, None
+
+
+async def handle_upload(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        await send_json(ws, {"type": "upload_error", "reqId": msg.get("reqId"), "error": "not_found"})
+        return
+    attachment, error = save_upload_file(entry, msg.get("name"), msg.get("mime"), msg.get("data"))
+    if error:
+        await send_json(ws, {"type": "upload_error", "reqId": msg.get("reqId"), "error": error})
+        return
+    await send_json(ws, {"type": "upload_result", "reqId": msg.get("reqId"), "attachment": attachment})
+
+
 async def handle_chat(ws, me, msg):
     kind = msg.get("type")
 
     if kind == "message":
-        text = msg.get("text")
-        if not isinstance(text, str):
-            return
-        text = text.strip()[:MAX_TEXT]
-        if not text:
+        raw_text = msg.get("text")
+        text = raw_text.strip()[:MAX_TEXT] if isinstance(raw_text, str) else ""
+        attachment = normalize_attachment(msg.get("attachment"))
+        if not text and attachment is None:
             return
 
         group = resolve_group(msg.get("groupId"))
@@ -1090,6 +1169,8 @@ async def handle_chat(ws, me, msg):
                 "text": text,
                 "ts": int(time.time() * 1000),
             }
+            if attachment is not None:
+                rec["attachment"] = attachment
             store_message(rec)
             payload = json.dumps({"type": "message", **rec}, ensure_ascii=False)
             for member in group["members"]:
@@ -1115,6 +1196,8 @@ async def handle_chat(ws, me, msg):
             "text": text,
             "ts": int(time.time() * 1000),
         }
+        if attachment is not None:
+            rec["attachment"] = attachment
         store_message(rec)
 
         target_ws = connections.get(to)
@@ -1887,6 +1970,9 @@ async def handle_chess(ws, me, msg):
 
 async def handle_message(ws, me, msg):
     kind = msg.get("type")
+    if kind == "upload":
+        await handle_upload(ws, me, msg)
+        return
     if kind in ("message", "history", "typing"):
         await handle_chat(ws, me, msg)
     elif kind in ("group-create", "group-add", "group-leave"):
@@ -1927,6 +2013,10 @@ async def handle(ws):
         if name is not None and connections.get(name) is ws:
             del connections[name]
             conn_users.pop(ws, None)
+            gone_entry = db["users"].get(find_user_key(name))
+            if gone_entry is not None:
+                gone_entry["lastSeen"] = int(time.time())
+                save_db()
             for call_id, call in list(active_calls.items()):
                 if name in (call["caller"], call["callee"]):
                     active_calls.pop(call_id, None)
@@ -2060,6 +2150,25 @@ async def process_request(connection, request):
     if path == "/mailbox":
         return http_response(200, "OK", mailbox_page(), "text/html; charset=utf-8")
 
+    if path.startswith("/uploads/"):
+        fname = path[len("/uploads/"):]
+        if not UPLOAD_NAME_RE.match(fname):
+            return http_response(404, "Not Found", b"Not Found")
+        target = UPLOAD_DIR / fname
+        try:
+            body = target.read_bytes() if target.is_file() else None
+        except OSError:
+            body = None
+        if body is None:
+            return http_response(404, "Not Found", b"Not Found")
+        ext = fname.rsplit(".", 1)[-1].lower()
+        if ext in UPLOAD_IMAGE_EXTS:
+            return http_response(200, "OK", body, UPLOAD_MIME.get(ext, "application/octet-stream"),
+                                 [("X-Content-Type-Options", "nosniff")])
+        return http_response(200, "OK", body, "application/octet-stream",
+                             [("X-Content-Type-Options", "nosniff"),
+                              ("Content-Disposition", f'attachment; filename="{fname}"')])
+
     rel = "index.html" if path in ("", "/") else unquote(path).lstrip("/")
     try:
         target = (PUBLIC_DIR / rel).resolve()
@@ -2122,7 +2231,7 @@ async def main():
         process_request=process_request,
         ping_interval=20,
         ping_timeout=30,
-        max_size=256 * 1024,
+        max_size=16 * 1024 * 1024,
     ):
         mode_text = {
             "notisend": f"NotiSend API (от {MAIL_SENDER_EMAIL})",

@@ -143,8 +143,14 @@
     callTestVideo: $('call-test-video'),
     callTestStatus: $('call-test-status'),
     callIceInfo: $('call-ice-info'),
-    chessSetup: $('chess-setup'),
-    chessPlay: $('chess-play'),
+    chessWindow: $('chess-window'),
+    chessWinHead: $('chess-win-head'),
+    chessMin: $('chess-min'),
+    chessChip: $('chess-chip'),
+    chessChipText: $('chess-chip-text'),
+    chessActiveRow: $('chess-active-row'),
+    chessActiveText: $('chess-active-text'),
+    chessOpenWindow: $('chess-open-window'),
     chessBotLevel: $('chess-bot-level'),
     chessBotStart: $('chess-bot-start'),
     chessFriends: $('chess-friends'),
@@ -164,6 +170,18 @@
     chessDrawAccept: $('chess-draw-accept'),
     chessDrawDecline: $('chess-draw-decline'),
     chessMoves: $('chess-moves'),
+    btnEmoji: $('btn-emoji'),
+    btnPhoto: $('btn-photo'),
+    btnFile: $('btn-file'),
+    photoInput: $('photo-input'),
+    fileInput: $('file-input'),
+    emojiPanel: $('emoji-panel'),
+    emojiGrid: $('emoji-grid'),
+    emojiClose: $('emoji-close'),
+    imgViewer: $('img-viewer'),
+    imgViewerImg: $('img-viewer-img'),
+    imgViewerClose: $('img-viewer-close'),
+    imgViewerOpen: $('img-viewer-open'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -202,6 +220,9 @@
     chess: null,
     chessGames: new Map(),
     chessBotLevel: 'medium',
+    chessMinimized: false,
+    chessWinPos: null,
+    uploadBusy: false,
     theme: 'dark',
     accent: 'blue',
     fontSize: 'm',
@@ -1122,6 +1143,16 @@
       case 'chess_error':
         showToast(CHESS_ERRORS[msg.error] || 'Не удалось выполнить действие');
         break;
+      case 'upload_result':
+        state.uploadBusy = false;
+        if (msg.attachment) sendAttachmentMessage(msg.attachment);
+        break;
+      case 'upload_error':
+        state.uploadBusy = false;
+        if (msg.error === 'too_large') showToast('Файл слишком большой — максимум 10 МБ');
+        else if (msg.error === 'empty') showToast('Пустой файл');
+        else showToast('Не удалось загрузить файл');
+        break;
       default:
         break;
     }
@@ -1351,7 +1382,7 @@
     nameEl.textContent = u.name;
     const subEl = document.createElement('div');
     subEl.className = 'user-sub' + (u.online ? ' online' : '');
-    const statusText = u.online ? 'в сети' : 'не в сети';
+    const statusText = userStatusText(u);
     subEl.textContent = u.username ? `${u.username} · ${statusText}` : statusText;
     meta.append(nameEl, subEl);
     main.appendChild(meta);
@@ -1398,7 +1429,7 @@
     nameEl.textContent = u.name;
     const subEl = document.createElement('div');
     subEl.className = 'user-sub' + (u.online ? ' online' : '');
-    subEl.textContent = u.online ? 'в сети' : 'не в сети';
+    subEl.textContent = userStatusText(u);
     meta.append(nameEl, subEl);
     item.appendChild(meta);
 
@@ -1454,6 +1485,7 @@
 
   function openChat(peer) {
     if (!isPeerAvailable(peer)) return;
+    if (els.emojiPanel && !els.emojiPanel.hidden) setEmojiPanel(false);
     state.peer = peer;
     const key = peerKey(peer);
     markRead(key);
@@ -1479,6 +1511,25 @@
     renderUsers();
   }
   els.btnBack.addEventListener('click', closeChat);
+
+  function offlineLabel(u) {
+    const ts = u && Number(u.lastSeen);
+    if (!ts) return 'не в сети';
+    const sec = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+    if (sec < 45) return 'не в сети только что';
+    if (sec < 3600) return `не в сети ${Math.floor(sec / 60)} мин`;
+    if (sec < 86400) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      return `не в сети ${h} ч${m ? ' ' + m + ' мин' : ''}`;
+    }
+    const d = Math.floor(sec / 86400);
+    return `не в сети ${d} ${plural(d, 'день', 'дня', 'дней')}`;
+  }
+
+  function userStatusText(u) {
+    return u && u.online ? 'в сети' : offlineLabel(u);
+  }
 
   function renderPeerHeader() {
     const peer = state.peer;
@@ -1527,7 +1578,7 @@
       els.peerStatus.textContent = 'печатает…';
       els.peerStatus.className = 'peer-status';
     } else {
-      els.peerStatus.textContent = online ? 'в сети' : 'не в сети';
+      els.peerStatus.textContent = online ? 'в сети' : offlineLabel(u);
       els.peerStatus.className = 'peer-status' + (online ? ' online' : '');
     }
 
@@ -1589,7 +1640,7 @@
       }
       const text = document.createElement('div');
       text.className = 'msg-text';
-      text.textContent = m.text;
+      text.textContent = m.text || '';
       const meta = document.createElement('div');
       meta.className = 'msg-meta';
       if (m.from === state.me) {
@@ -1597,13 +1648,75 @@
       } else {
         meta.textContent = fmtTime(m.ts);
       }
-      bubble.append(text, meta);
+      bubble.append(text);
+      if (m.attachment) bubble.appendChild(buildAttachmentNode(m.attachment));
+      bubble.append(meta);
       if (peer && peer.type === 'user' && m.from !== state.me) {
         bubble.prepend(makeAvatar(m.from));
       }
       box.appendChild(bubble);
     }
     box.scrollTop = box.scrollHeight;
+  }
+
+  function fmtBytes(n) {
+    const v = Number(n) || 0;
+    if (v < 1024) return v + ' Б';
+    if (v < 1024 * 1024) return (v / 1024).toFixed(1).replace('.', ',') + ' КБ';
+    return (v / (1024 * 1024)).toFixed(1).replace('.', ',') + ' МБ';
+  }
+
+  function buildAttachmentNode(a) {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-attachment';
+    if (!a || !a.url) return wrap;
+    if (a.kind === 'image') {
+      const img = document.createElement('img');
+      img.className = 'msg-img';
+      img.src = a.url;
+      img.alt = a.name || 'Фото';
+      img.loading = 'lazy';
+      img.addEventListener('click', () => openImageViewer(a.url, a.name));
+      wrap.appendChild(img);
+    } else {
+      const link = document.createElement('a');
+      link.className = 'msg-file';
+      link.href = a.url;
+      link.download = a.name || 'файл';
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const ico = document.createElement('span');
+      ico.className = 'msg-file-ico';
+      const name = String(a.name || 'файл');
+      const ext = name.indexOf('.') !== -1 ? name.split('.').pop() : 'файл';
+      ico.textContent = String(ext || 'файл').slice(0, 4);
+      const meta = document.createElement('span');
+      meta.className = 'msg-file-meta';
+      const nm = document.createElement('span');
+      nm.className = 'msg-file-name';
+      nm.textContent = name;
+      const sz = document.createElement('span');
+      sz.className = 'msg-file-size';
+      sz.textContent = fmtBytes(a.size || 0);
+      meta.append(nm, sz);
+      link.append(ico, meta);
+      wrap.appendChild(link);
+    }
+    return wrap;
+  }
+
+  function openImageViewer(url, name) {
+    if (!els.imgViewer || !els.imgViewerImg) return;
+    els.imgViewerImg.src = url;
+    els.imgViewerImg.alt = name || 'Фото';
+    if (els.imgViewerOpen) els.imgViewerOpen.href = url;
+    els.imgViewer.hidden = false;
+  }
+
+  function closeImageViewer() {
+    if (!els.imgViewer) return;
+    els.imgViewer.hidden = true;
+    if (els.imgViewerImg) els.imgViewerImg.src = '';
   }
 
   function onHistory(msg) {
@@ -1714,6 +1827,113 @@
     renderMessages();
   }
 
+  function sendAttachmentMessage(attachment) {
+    const peer = state.peer;
+    if (!peer) return;
+    const key = peerKey(peer);
+    const text = els.input.value.trim();
+    const tempId = 't' + uuid();
+    const payload = peer.type === 'group'
+      ? { type: 'message', groupId: peer.id, text, attachment, tempId }
+      : { type: 'message', to: peer.name, text, attachment, tempId };
+    if (!wsSend(payload)) {
+      showToast('Нет соединения — сообщение не отправлено');
+      return;
+    }
+    getMsgs(key).push({
+      id: tempId,
+      from: state.me,
+      to: peer.type === 'user' ? peer.name : null,
+      groupId: peer.type === 'group' ? peer.id : undefined,
+      text,
+      attachment,
+      ts: Date.now(),
+      tempId,
+      pending: true,
+    });
+    els.input.value = '';
+    autosize();
+    renderMessages();
+  }
+
+  let uploadReqCounter = 0;
+  function uploadAndSend(file, asPhoto) {
+    if (!file || !state.peer) return;
+    if (state.uploadBusy) { showToast('Дождитесь окончания загрузки'); return; }
+    if (file.size > 10 * 1024 * 1024) { showToast('Файл слишком большой — максимум 10 МБ'); return; }
+    state.uploadBusy = true;
+    showToast('Загрузка файла…', 1600);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const data = String(reader.result || '');
+      if (!data) { state.uploadBusy = false; showToast('Пустой файл'); return; }
+      uploadReqCounter += 1;
+      const reqId = 'u' + uploadReqCounter + Date.now().toString(36);
+      if (!wsSend({ type: 'upload', reqId, name: file.name || (asPhoto ? 'фото.png' : 'файл'), mime: file.type || '', data })) {
+        state.uploadBusy = false;
+        showToast('Нет соединения с сервером');
+      }
+    };
+    reader.onerror = () => { state.uploadBusy = false; showToast('Не удалось прочитать файл'); };
+    reader.readAsDataURL(file);
+  }
+
+  // --- Смайлики
+  const EMOJI_LIST = ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚','😋','😛','😝','😜','🤪','🤨','🧐','🤓','😎','🤩','🥳','😏','😒','😞','😔','😟','😕','🙁','😣','😖','😫','😩','🥺','😢','😭','😤','😠','😡','🤬','🤯','😳','🥵','🥶','😱','😨','😰','😥','😓','🤗','🤔','🤭','🤫','🤥','😶','😐','😑','😬','🙄','😯','😦','😧','😮','😲','🥱','😴','🤤','😪','😵','🤐','🥴','🤢','🤮','🤧','😷','🤒','🤕','🤑','🤠','😈','👿','👹','👺','🤡','💩','👻','💀','👽','🤖','🎃','😺','😸','😹','😻','😼','😽','🙀','😿','😾','🙈','🙉','🙊','👋','🤚','🖐','✋','🖖','👌','✌','🤞','🤟','🤘','🤙','👈','👉','👆','👇','☝','👍','👎','✊','👊','🤛','🤜','👏','🙌','🤝','🙏','💪','✍','💅','👀','👁','👅','👄','💋','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💓','💗','💖','💘','💝','💟','☮️','✨','⭐','🌟','💫','⚡','🔥','💥','💫','💦','💨','🎉','🎊','🎈','🎁','🎂','🍰','🍕','🍔','🍟','🌮','🍿','🍩','🍪','☕','🍺','🍷','🥂','🎮','🎲','🎯','⚽','🏀','🎾','🏆','🎵','🎶','🎤','🎧','📷','📱','💻','💡','📌','📎','📝','✅','❌','❗','❓','💯','♟','♞','♛','♜','👑','🏰','🛡','⚔'];
+
+  function buildEmojiPanel() {
+    if (!els.emojiGrid || els.emojiGrid.childNodes.length) return;
+    for (const e of EMOJI_LIST) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'emoji-btn';
+      b.textContent = e;
+      b.title = e;
+      b.addEventListener('click', () => insertEmoji(e));
+      els.emojiGrid.appendChild(b);
+    }
+  }
+
+  function insertEmoji(e) {
+    const ta = els.input;
+    if (!ta) return;
+    const start = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
+    const end = ta.selectionEnd != null ? ta.selectionEnd : ta.value.length;
+    ta.value = ta.value.slice(0, start) + e + ta.value.slice(end);
+    const pos = start + e.length;
+    ta.focus();
+    try { ta.setSelectionRange(pos, pos); } catch (err) { /* ok */ }
+    autosize();
+  }
+
+  function setEmojiPanel(open) {
+    if (!els.emojiPanel) return;
+    els.emojiPanel.hidden = !open;
+    if (els.btnEmoji) els.btnEmoji.classList.toggle('active', open);
+    if (open) buildEmojiPanel();
+  }
+
+  if (els.btnEmoji) els.btnEmoji.addEventListener('click', () => setEmojiPanel(els.emojiPanel.hidden));
+  if (els.emojiClose) els.emojiClose.addEventListener('click', () => setEmojiPanel(false));
+  if (els.btnPhoto) els.btnPhoto.addEventListener('click', () => { if (els.photoInput) { els.photoInput.value = ''; els.photoInput.click(); } });
+  if (els.btnFile) els.btnFile.addEventListener('click', () => { if (els.fileInput) { els.fileInput.value = ''; els.fileInput.click(); } });
+  if (els.photoInput) els.photoInput.addEventListener('change', () => {
+    const f = els.photoInput.files && els.photoInput.files[0];
+    if (f) uploadAndSend(f, true);
+  });
+  if (els.fileInput) els.fileInput.addEventListener('change', () => {
+    const f = els.fileInput.files && els.fileInput.files[0];
+    if (f) uploadAndSend(f, false);
+  });
+  if (els.imgViewerClose) els.imgViewerClose.addEventListener('click', closeImageViewer);
+  if (els.imgViewer) els.imgViewer.addEventListener('click', (e) => { if (e.target === els.imgViewer) closeImageViewer(); });
+  document.addEventListener('click', (e) => {
+    if (!els.emojiPanel || els.emojiPanel.hidden) return;
+    if (els.emojiPanel.contains(e.target)) return;
+    if (els.btnEmoji && els.btnEmoji.contains(e.target)) return;
+    setEmojiPanel(false);
+  });
+
   els.composer.addEventListener('submit', (e) => {
     e.preventDefault();
     sendMessage();
@@ -1804,7 +2024,7 @@
       name.textContent = u.name;
       const status = document.createElement('span');
       status.className = 'pick-status' + (u.online ? ' online' : '');
-      status.textContent = u.online ? 'в сети' : 'не в сети';
+      status.textContent = userStatusText(u);
       label.append(cb, av, name, status);
       els.groupMembers.appendChild(label);
     }
@@ -1876,7 +2096,7 @@
         name.textContent = u.name;
         const status = document.createElement('span');
         status.className = 'pick-status' + (u.online ? ' online' : '');
-        status.textContent = u.online ? 'в сети' : 'не в сети';
+        status.textContent = userStatusText(u);
         label.append(cb, av, name, status);
         els.addMembers.appendChild(label);
       }
@@ -3255,7 +3475,7 @@
     els.profileUsername.textContent = u.username || '';
     els.profileUsername.hidden = !u.username;
     const online = isMe || !!u.online;
-    els.profileStatus.textContent = isMe ? 'это вы' : (online ? 'в сети' : 'не в сети');
+    els.profileStatus.textContent = isMe ? 'это вы' : (online ? 'в сети' : offlineLabel(u));
     els.profileStatus.classList.toggle('offline', !online);
     const bio = (u.bio || '').trim();
     els.profileBio.textContent = bio || (isMe ? 'Описание не заполнено. Добавьте его в настройках.' : 'Описание не заполнено.');
@@ -3543,25 +3763,68 @@
   }
 
   function renderChessIfOpen() {
+    renderChessWindow();
     if (chessSettingsOpen()) renderChessPane();
-    else if (state.chess && state.chess.mode === 'bot') { /* фоновая партия не требует отрисовки */ }
+  }
+
+  function renderChessWindow() {
+    if (!els.chessWindow) return;
+    const g = state.chess;
+    const minimized = !!(g && state.chessMinimized);
+    els.chessWindow.hidden = !g || minimized;
+    if (els.chessChip) {
+      els.chessChip.hidden = !minimized;
+      if (minimized && els.chessChipText) {
+        els.chessChipText.textContent = g.mode === 'bot' ? 'Шахматы с ботом' : `Шахматы с ${g.opponent}`;
+      }
+    }
+    if (g && !minimized) renderChessPlay();
+  }
+
+  function openChessWindow() {
+    if (!state.chess) return;
+    state.chessMinimized = false;
+    if (els.emojiPanel && !els.emojiPanel.hidden) setEmojiPanel(false);
+    if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
+    renderChessIfOpen();
+    applyChessWinPos();
+  }
+
+  function minimizeChessWindow() {
+    if (!state.chess) return;
+    state.chessMinimized = true;
+    renderChessIfOpen();
+  }
+
+  function closeChessWindow() {
+    state.chess = null;
+    state.chessMinimized = false;
+    renderChessIfOpen();
   }
 
   function renderChessPane() {
-    if (!els.chessSetup || !els.chessPlay || !Chess) return;
-    const playing = !!state.chess;
-    els.chessSetup.hidden = playing;
-    els.chessPlay.hidden = !playing;
+    if (!Chess) return;
     if (els.chessBotLevel) {
       els.chessBotLevel.querySelectorAll('button').forEach((b) => {
         b.classList.toggle('active', b.dataset.level === state.chessBotLevel);
       });
     }
-    if (playing) renderChessPlay();
-    else renderChessSetup();
+    renderChessSetup();
   }
 
   function renderChessSetup() {
+    const g = state.chess;
+    if (els.chessActiveRow) {
+      els.chessActiveRow.hidden = !g;
+      if (g && els.chessActiveText) {
+        const who = g.mode === 'bot' ? ` с ботом (${CHESS_LEVELS[g.level] || g.level})` : ` с ${g.opponent}`;
+        let st = '';
+        if (g.over) st = 'партия завершена';
+        else if (g.mode === 'bot' && g.thinking) st = 'бот думает…';
+        else st = g.state.turn === g.color ? 'ваш ход' : 'ход соперника';
+        els.chessActiveText.textContent = `Партия${who} · ${st}`;
+      }
+    }
     renderChessFriends();
     renderChessInvites();
     renderChessGames();
@@ -3598,7 +3861,7 @@
       return;
     }
     for (const u of friends) {
-      const row = chessRow(u.name, u.online, u.name, `${u.username || ''}${u.username ? ' · ' : ''}${u.online ? 'в сети' : 'не в сети'}`);
+      const row = chessRow(u.name, u.online, u.name, `${u.username || ''}${u.username ? ' · ' : ''}${userStatusText(u)}`);
       const select = document.createElement('select');
       select.className = 'chess-color-select';
       select.title = 'Каким цветом вы играете';
@@ -3743,8 +4006,9 @@
       pendingPromotion: null,
       thinking: false,
       drawOffer: null,
+      lastAnim: null,
     };
-    renderChessIfOpen();
+    openChessWindow();
   }
 
   function startChessFriend(game) {
@@ -3769,8 +4033,9 @@
       pendingPromotion: null,
       thinking: false,
       drawOffer: game.drawOffer === state.me ? 'me' : (game.drawOffer ? 'opp' : null),
+      lastAnim: null,
     };
-    renderChessIfOpen();
+    openChessWindow();
   }
 
   function syncChessFriend(game, record) {
@@ -3857,6 +4122,15 @@
     if (match) next = Chess.makeMove(next, match);
     else if (msg.fen) next = Chess.parseFEN(msg.fen);
     else return;
+    if (match) {
+      g.lastAnim = {
+        from: mv.from,
+        to: mv.to,
+        capturedSquare: match.capturedSquare === undefined ? null : match.capturedSquare,
+        castle: match.castle || null,
+        color: g.color === 'w' ? 'b' : 'w',
+      };
+    }
     g.state = next;
     g.history.push({ san: mv.san || '', move: mv });
     g.lastMove = { from: mv.from, to: mv.to };
@@ -3907,6 +4181,13 @@
     const san = Chess.toSAN(g.state, move);
     const next = Chess.makeMove(g.state, move);
     if (!next) return;
+    g.lastAnim = {
+      from: move.from,
+      to: move.to,
+      capturedSquare: move.capturedSquare === undefined ? null : move.capturedSquare,
+      castle: move.castle || null,
+      color: g.color,
+    };
     g.state = next;
     g.history.push({ san, move });
     g.lastMove = { from: move.from, to: move.to };
@@ -4009,13 +4290,132 @@
     renderChessPlay();
   }
 
+  const CHESS_SVG_DEFS = `
+  <svg id="chess-svg-defs" xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+    <defs>
+      <symbol id="ch-p" viewBox="0 0 45 45">
+        <g stroke="var(--pc-out)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+          <path fill="var(--pc-body)" d="M22.5 5.9a6.1 6.1 0 0 1 5.7 8.3c-.7 1.9-2 3.1-3.1 4.3 1.9 3.1 3.6 6.9 4.4 11.1H15.5c.8-4.2 2.5-8 4.4-11.1-1.1-1.2-2.4-2.4-3.1-4.3A6.1 6.1 0 0 1 22.5 5.9z"/>
+          <path fill="var(--pc-body)" d="M10.2 37.2h24.6c1.3 0 2.3 1 2.3 2.3v1.2H7.9v-1.2c0-1.3 1-2.3 2.3-2.3z"/>
+          <path fill="none" stroke="var(--pc-hi)" stroke-width="1.7" d="M18.1 12.2a4.6 4.6 0 0 1 3.4-1.9"/>
+          <path fill="none" stroke="var(--pc-deco)" stroke-width="1.3" d="M15.5 37.2v3.5"/>
+        </g>
+      </symbol>
+      <symbol id="ch-r" viewBox="0 0 45 45">
+        <g stroke="var(--pc-out)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+          <path fill="var(--pc-body)" d="M10.4 8.2h5.6v4.4h3.6V8.2h5.8v4.4h3.6V8.2h5.6v9.1h-3.2v12.1h3.2l2.6 7.4H8L10.6 29.4h3.2V17.3h-3.4z"/>
+          <path fill="var(--pc-body)" d="M7.2 36.6h30.6c1.3 0 2.3 1 2.3 2.3v1.1H4.9v-1.1c0-1.3 1-2.3 2.3-2.3z"/>
+          <path fill="none" stroke="var(--pc-deco)" stroke-width="1.3" d="M13.8 17.3h17.4M12.2 29.4h20.6"/>
+        </g>
+      </symbol>
+      <symbol id="ch-b" viewBox="0 0 45 45">
+        <g stroke="var(--pc-out)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+          <circle cx="22.5" cy="5.7" r="2.5" fill="var(--pc-body)"/>
+          <path fill="var(--pc-body)" d="M22.5 8.7c-5.1 2.8-8.2 7.6-8.2 12.3 0 4 2.1 7.3 5.4 9.6h5.6c3.3-2.3 5.4-5.6 5.4-9.6 0-4.7-3.1-9.5-8.2-12.3z"/>
+          <path fill="none" stroke="var(--pc-deco)" stroke-width="1.7" d="M18.4 22.2l8.4-5.9"/>
+          <path fill="none" stroke="var(--pc-hi)" stroke-width="1.6" d="M17.6 17.8c1.2-1.7 2.8-3 4.5-3.9"/>
+          <path fill="var(--pc-body)" d="M13.1 29.9h18.8c.9 0 1.5.7 1.5 1.5v1.7H11.6v-1.7c0-.8.6-1.5 1.5-1.5z"/>
+          <path fill="var(--pc-body)" d="M8.2 33.1h28.6l1.5 6.4H6.7z"/>
+        </g>
+      </symbol>
+      <symbol id="ch-q" viewBox="0 0 45 45">
+        <g stroke="var(--pc-out)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+          <path fill="var(--pc-body)" d="M8.4 11.8l4 15.6h20.2l4-15.6-6.1 5.8-4-11.1-4 10.1-4-10.1-4 11.1z"/>
+          <circle cx="8" cy="10.2" r="2.6" fill="var(--pc-body)"/>
+          <circle cx="15.7" cy="7.3" r="2.5" fill="var(--pc-body)"/>
+          <circle cx="22.5" cy="5.7" r="2.8" fill="var(--pc-body)"/>
+          <circle cx="29.3" cy="7.3" r="2.5" fill="var(--pc-body)"/>
+          <circle cx="37" cy="10.2" r="2.6" fill="var(--pc-body)"/>
+          <path fill="var(--pc-body)" d="M12.5 27.4h20c.9 0 1.5.7 1.5 1.5v1.8H11v-1.8c0-.8.6-1.5 1.5-1.5z"/>
+          <path fill="var(--pc-body)" d="M8.8 31.7h27.4l1.7 7.6H7.1z"/>
+          <path fill="none" stroke="var(--pc-deco)" stroke-width="1.3" d="M12.5 34.4h20"/>
+        </g>
+      </symbol>
+      <symbol id="ch-n" viewBox="0 0 45 45">
+        <g stroke="var(--pc-out)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+          <path fill="var(--pc-body)" d="M12.8 37.2c-.3-4.4.8-8.4 4.1-11.6-4.2.4-7.9-1-9.4-4.2-1.3-2.9-.3-6.7 2.8-9.4 2.5-2.1 4.9-3.1 6.4-5.6l1.4-2.7 2 2.7c5.9.5 10.2 3.6 12.1 8.5 1.9 4.8 1 10.2-2.4 14.9l-1.1 7.4z"/>
+          <path fill="var(--pc-body)" d="M8.4 36.6h28.8c1.3 0 2.3 1 2.3 2.3v1.1H6.1v-1.1c0-1.3 1-2.3 2.3-2.3z"/>
+          <circle cx="16.7" cy="18.6" r="1.5" fill="var(--pc-out)" stroke="none"/>
+          <circle cx="12.7" cy="23.4" r="0.9" fill="var(--pc-out)" stroke="none"/>
+          <path fill="none" stroke="var(--pc-deco)" stroke-width="1.4" d="M22.6 11.4c4.9 2.1 7.9 6.2 8.7 11.7"/>
+        </g>
+      </symbol>
+    </defs>
+  </svg>`;
+
+  function ensureChessDefs() {
+    if (!document.getElementById('chess-svg-defs')) {
+      const box = document.createElement('div');
+      box.innerHTML = CHESS_SVG_DEFS.trim();
+      document.body.appendChild(box.firstChild);
+    }
+  }
+
+  function chessPieceNode(p) {
+    const white = p === p.toUpperCase();
+    const type = p.toLowerCase();
+    const span = document.createElement('span');
+    span.className = 'pc ' + (white ? 'pc-w' : 'pc-b');
+    if (type === 'k') {
+      span.classList.add('pc-king');
+      const img = document.createElement('img');
+      img.src = white ? 'img/chess/king-w.png' : 'img/chess/king-b.png';
+      img.alt = '';
+      img.draggable = false;
+      span.appendChild(img);
+    } else {
+      ensureChessDefs();
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 45 45');
+      svg.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', '#ch-' + type);
+      svg.appendChild(use);
+      span.appendChild(svg);
+    }
+    return span;
+  }
+
+  function flyChessPiece(el, fromRect) {
+    if (!el || !el.animate) return;
+    const toRect = el.getBoundingClientRect();
+    if (!fromRect.width || !toRect.width) return;
+    const dx = fromRect.left - toRect.left;
+    const dy = fromRect.top - toRect.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+      { duration: 200, easing: 'cubic-bezier(0.22, 0.8, 0.32, 1)' }
+    );
+  }
+
+  function spawnChessGhost(rect, html) {
+    if (!rect || !rect.width) return;
+    const ghost = document.createElement('div');
+    ghost.className = 'chess-ghost';
+    ghost.style.left = rect.left + 'px';
+    ghost.style.top = rect.top + 'px';
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    ghost.innerHTML = html;
+    document.body.appendChild(ghost);
+    if (ghost.animate) {
+      ghost.animate(
+        [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.45)' }],
+        { duration: 210, easing: 'ease-out' }
+      ).onfinish = () => ghost.remove();
+    } else {
+      setTimeout(() => ghost.remove(), 210);
+    }
+  }
+
   function renderChessPlay() {
     const g = state.chess;
-    if (!g || !els.chessPlay) return;
+    if (!g || !els.chessWindow) return;
     if (els.chessTitle) {
       els.chessTitle.textContent = g.mode === 'bot'
-        ? `Партия с ботом (${CHESS_LEVELS[g.level] || g.level})`
-        : `Партия с ${g.opponent}`;
+        ? `Шахматы с ботом (${CHESS_LEVELS[g.level] || g.level})`
+        : `Шахматы с ${g.opponent}`;
     }
     renderChessStatus(g);
     renderChessBoard(g);
@@ -4072,6 +4472,37 @@
 
   function renderChessBoard(g) {
     if (!els.chessBoard) return;
+    const anim = g.lastAnim;
+    g.lastAnim = null;
+    let animInfo = null;
+    if (anim && !els.chessBoard.hidden) {
+      const q = (sq) => els.chessBoard.querySelector(`.chess-sq[data-sq="${sq}"] .pc`);
+      const fromEl = q(anim.from);
+      const capSq = anim.capturedSquare;
+      let ghost = null;
+      if (capSq !== null && capSq !== undefined) {
+        const capEl = q(capSq);
+        if (capEl) {
+          const r = capEl.getBoundingClientRect();
+          if (r.width) ghost = { rect: r, html: capEl.outerHTML };
+        }
+      }
+      let rookFrom = null;
+      let rookToSq = null;
+      if (anim.castle) {
+        const white = anim.color === 'w';
+        const rookFromSq = anim.castle === 'K' ? (white ? 63 : 7) : (white ? 56 : 0);
+        rookToSq = anim.castle === 'K' ? (white ? 61 : 5) : (white ? 59 : 3);
+        const rookEl = q(rookFromSq);
+        if (rookEl) {
+          const r = rookEl.getBoundingClientRect();
+          if (r.width) rookFrom = r;
+        }
+      }
+      const fromRect = fromEl ? fromEl.getBoundingClientRect() : null;
+      animInfo = { fromRect: fromRect && fromRect.width ? fromRect : null, ghost, rookFrom, rookToSq, toSq: anim.to };
+      if (ghost) spawnChessGhost(ghost.rect, ghost.html);
+    }
     els.chessBoard.textContent = '';
     const flip = g.color === 'b';
     const targets = new Map();
@@ -4100,12 +4531,7 @@
           mark.className = p ? 'ring' : 'dot';
           btn.appendChild(mark);
         }
-        if (p) {
-          const pc = document.createElement('span');
-          pc.className = 'pc ' + (p === p.toUpperCase() ? 'white' : 'black');
-          pc.textContent = CHESS_GLYPHS[p.toLowerCase()];
-          btn.appendChild(pc);
-        }
+        if (p) btn.appendChild(chessPieceNode(p));
         if (row === 7) {
           const f = document.createElement('span');
           f.className = 'coord-file';
@@ -4121,6 +4547,11 @@
         els.chessBoard.appendChild(btn);
       }
     }
+    if (animInfo) {
+      const q = (sq) => els.chessBoard.querySelector(`.chess-sq[data-sq="${sq}"] .pc`);
+      if (animInfo.fromRect) flyChessPiece(q(animInfo.toSq), animInfo.fromRect);
+      if (animInfo.rookFrom && animInfo.rookToSq !== null) flyChessPiece(q(animInfo.rookToSq), animInfo.rookFrom);
+    }
   }
 
   function renderChessPromo(g) {
@@ -4131,16 +4562,13 @@
     }
     els.chessPromo.hidden = false;
     els.chessPromoCard.textContent = '';
-    const colorClass = g.color === 'w' ? 'white' : 'black';
+    const colorChar = g.color === 'w' ? 'Q' : 'q';
     for (const letter of ['q', 'r', 'b', 'n']) {
       const b = document.createElement('button');
       b.type = 'button';
       b.title = CHESS_PROMO_NAMES[letter];
       b.setAttribute('aria-label', CHESS_PROMO_NAMES[letter]);
-      const pc = document.createElement('span');
-      pc.className = 'pc ' + colorClass;
-      pc.textContent = CHESS_GLYPHS[letter];
-      b.appendChild(pc);
+      b.appendChild(chessPieceNode(letter === 'q' ? colorChar : (g.color === 'w' ? letter.toUpperCase() : letter)));
       b.addEventListener('click', () => {
         const pm = g.pendingPromotion;
         if (!pm) return;
@@ -4181,6 +4609,178 @@
     els.chessMoves.scrollTop = els.chessMoves.scrollHeight;
   }
 
+  // Перетаскивание фигур и плавные ходы
+  let chessDrag = null;
+  let chessSuppressClickUntil = 0;
+
+  function clearChessDragVisual(drag) {
+    if (!drag) return;
+    if (drag.el) {
+      drag.el.classList.remove('pc-drag');
+      drag.el.style.transform = '';
+      const sqEl = drag.el.closest ? drag.el.closest('.chess-sq') : null;
+      if (sqEl) sqEl.classList.remove('dragging');
+    }
+    if (els.chessBoard) {
+      els.chessBoard.classList.remove('dragging-piece');
+      els.chessBoard.querySelectorAll('.droptarget').forEach((el) => el.classList.remove('droptarget'));
+    }
+  }
+
+  if (els.chessBoard) {
+    els.chessBoard.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const btn = e.target.closest ? e.target.closest('.chess-sq') : null;
+      if (!btn) return;
+      const g = state.chess;
+      if (!g || !Chess || g.over || g.pendingPromotion) return;
+      if (g.mode === 'bot' && g.thinking) return;
+      if (g.state.turn !== g.color) return;
+      const sq = Number(btn.dataset.sq);
+      const p = g.state.board[sq];
+      const mine = !!p && ((p === p.toUpperCase()) === (g.color === 'w'));
+      if (!mine) return;
+      if (g.selected !== sq) {
+        g.selected = sq;
+        g.legal = Chess.generateLegalMoves(g.state, sq);
+        chessSuppressClickUntil = Date.now() + 300;
+        renderChessPlay();
+      }
+      const freshBtn = els.chessBoard.querySelector(`.chess-sq[data-sq="${sq}"]`);
+      const pieceEl = freshBtn ? freshBtn.querySelector('.pc') : null;
+      if (!pieceEl) return;
+      chessDrag = { sq, el: pieceEl, startX: e.clientX, startY: e.clientY, active: false, pid: e.pointerId };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!chessDrag || (chessDrag.pid !== undefined && e.pointerId !== chessDrag.pid)) return;
+      const dx = e.clientX - chessDrag.startX;
+      const dy = e.clientY - chessDrag.startY;
+      if (!chessDrag.active) {
+        if (Math.hypot(dx, dy) < 6) return;
+        chessDrag.active = true;
+        chessDrag.el.classList.add('pc-drag');
+        const sqEl = chessDrag.el.closest ? chessDrag.el.closest('.chess-sq') : null;
+        if (sqEl) sqEl.classList.add('dragging');
+        els.chessBoard.classList.add('dragging-piece');
+      }
+      chessDrag.el.style.transform = `translate(${dx}px, ${dy}px) scale(1.12)`;
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const overBtn = under && under.closest ? under.closest('.chess-sq') : null;
+      els.chessBoard.querySelectorAll('.droptarget').forEach((el) => { if (el !== overBtn) el.classList.remove('droptarget'); });
+      if (overBtn && overBtn !== btnOf(chessDrag.sq)) overBtn.classList.add('droptarget');
+    });
+
+    function btnOf(sq) {
+      return els.chessBoard.querySelector(`.chess-sq[data-sq="${sq}"]`);
+    }
+
+    const endChessDrag = (e, cancelled) => {
+      if (!chessDrag) return;
+      if (!chessDrag.active) {
+        if (cancelled) chessDrag = null;
+        return;
+      }
+      const drag = chessDrag;
+      chessDrag = null;
+      chessSuppressClickUntil = Date.now() + 300;
+      clearChessDragVisual(drag);
+      if (cancelled) return;
+      const g = state.chess;
+      if (!g) return;
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const targetBtn = under && under.closest ? under.closest('.chess-sq') : null;
+      if (!targetBtn) return;
+      const toSq = Number(targetBtn.dataset.sq);
+      if (toSq === drag.sq) return;
+      const targets = (g.legal || []).filter((m) => m.to === toSq);
+      if (!targets.length) return;
+      if (targets.some((m) => m.promotion)) {
+        g.pendingPromotion = { from: drag.sq, to: toSq, moves: targets };
+        renderChessPlay();
+        return;
+      }
+      commitChessMove(g, targets[0]);
+    };
+    window.addEventListener('pointerup', (e) => endChessDrag(e, false));
+    window.addEventListener('pointercancel', (e) => endChessDrag(e, true));
+
+    els.chessBoard.addEventListener('click', (e) => {
+      if (Date.now() < chessSuppressClickUntil) { chessSuppressClickUntil = 0; return; }
+      const btn = e.target.closest ? e.target.closest('.chess-sq') : null;
+      if (!btn) return;
+      onChessSquareClick(Number(btn.dataset.sq));
+    });
+  }
+
+  // Плавающее окно: перемещение мышью/пальцем и запоминание позиции
+  function applyChessWinPos() {
+    const win = els.chessWindow;
+    if (!win || win.hidden) return;
+    const pos = state.chessWinPos;
+    if (!pos) {
+      win.style.left = '';
+      win.style.top = '';
+      win.style.right = '';
+      win.style.bottom = '';
+      return;
+    }
+    const w = win.offsetWidth || 360;
+    const h = win.offsetHeight || 480;
+    const maxL = Math.max(0, window.innerWidth - w);
+    const maxT = Math.max(0, window.innerHeight - Math.min(h, window.innerHeight));
+    const left = Math.min(Math.max(0, pos.left), maxL);
+    const top = Math.min(Math.max(0, pos.top), maxT);
+    win.style.left = left + 'px';
+    win.style.top = top + 'px';
+    win.style.right = 'auto';
+    win.style.bottom = 'auto';
+  }
+
+  function moveChessWinTo(left, top) {
+    const win = els.chessWindow;
+    if (!win) return;
+    const maxL = Math.max(0, window.innerWidth - win.offsetWidth);
+    const maxT = Math.max(0, window.innerHeight - Math.min(win.offsetHeight, window.innerHeight));
+    const l = Math.min(Math.max(0, left), maxL);
+    const t = Math.min(Math.max(0, top), maxT);
+    win.style.left = l + 'px';
+    win.style.top = t + 'px';
+    win.style.right = 'auto';
+    win.style.bottom = 'auto';
+    state.chessWinPos = { left: l, top: t };
+  }
+
+  let chessWinDrag = null;
+  if (els.chessWinHead) {
+    els.chessWinHead.addEventListener('pointerdown', (e) => {
+      if (e.target.closest && e.target.closest('button')) return;
+      if (!els.chessWindow || els.chessWindow.hidden) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const rect = els.chessWindow.getBoundingClientRect();
+      chessWinDrag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top, pid: e.pointerId };
+      els.chessWinHead.classList.add('dragging');
+      try { els.chessWinHead.setPointerCapture(e.pointerId); } catch (err) { /* ok */ }
+      e.preventDefault();
+    });
+    els.chessWinHead.addEventListener('pointermove', (e) => {
+      if (!chessWinDrag || e.pointerId !== chessWinDrag.pid) return;
+      moveChessWinTo(e.clientX - chessWinDrag.dx, e.clientY - chessWinDrag.dy);
+    });
+    const endWinDrag = (e) => {
+      if (!chessWinDrag) return;
+      chessWinDrag = null;
+      els.chessWinHead.classList.remove('dragging');
+      try { els.chessWinHead.releasePointerCapture(e.pointerId); } catch (err) { /* ok */ }
+      try {
+        if (state.chessWinPos) localStorage.setItem('kulebaka_chess_win', JSON.stringify(state.chessWinPos));
+      } catch (err) { /* ok */ }
+    };
+    els.chessWinHead.addEventListener('pointerup', endWinDrag);
+    els.chessWinHead.addEventListener('pointercancel', endWinDrag);
+  }
+  window.addEventListener('resize', () => { if (state.chess && !state.chessMinimized) applyChessWinPos(); });
+
   if (els.chessBotLevel) {
     els.chessBotLevel.querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
@@ -4191,19 +4791,17 @@
     });
   }
   if (els.chessBotStart) els.chessBotStart.addEventListener('click', () => startChessBot());
-  if (els.chessBoard) {
-    els.chessBoard.addEventListener('click', (e) => {
-      const btn = e.target.closest ? e.target.closest('.chess-sq') : null;
-      if (!btn) return;
-      onChessSquareClick(Number(btn.dataset.sq));
-    });
-  }
-  if (els.chessBack) {
-    els.chessBack.addEventListener('click', () => {
-      state.chess = null;
+  if (els.chessBack) els.chessBack.addEventListener('click', closeChessWindow);
+  if (els.chessMin) els.chessMin.addEventListener('click', minimizeChessWindow);
+  if (els.chessChip) {
+    els.chessChip.addEventListener('click', () => {
+      if (!state.chess) return;
+      state.chessMinimized = false;
       renderChessIfOpen();
+      applyChessWinPos();
     });
   }
+  if (els.chessOpenWindow) els.chessOpenWindow.addEventListener('click', openChessWindow);
   if (els.chessResign) {
     els.chessResign.addEventListener('click', () => {
       const g = state.chess;
@@ -4230,8 +4828,12 @@
     els.chessRematch.addEventListener('click', () => {
       const g = state.chess;
       if (!g) return;
-      if (g.mode === 'bot') startChessBot(g.level);
-      else { state.chess = null; renderChessIfOpen(); }
+      if (g.mode === 'bot') {
+        startChessBot(g.level);
+      } else {
+        closeChessWindow();
+        openSettings('chess');
+      }
     });
   }
   if (els.chessDrawAccept) {
@@ -4250,6 +4852,12 @@
       renderChessIfOpen();
     });
   }
+  try {
+    const savedWin = JSON.parse(localStorage.getItem('kulebaka_chess_win') || 'null');
+    if (savedWin && Number.isFinite(savedWin.left) && Number.isFinite(savedWin.top)) {
+      state.chessWinPos = { left: savedWin.left, top: savedWin.top };
+    }
+  } catch (e) { /* ok */ }
   try {
     const savedLevel = localStorage.getItem('kulebaka_chess_level');
     if (['easy', 'medium', 'hard'].includes(savedLevel)) state.chessBotLevel = savedLevel;
@@ -4307,6 +4915,8 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (els.imgViewer && !els.imgViewer.hidden) { closeImageViewer(); return; }
+    if (els.emojiPanel && !els.emojiPanel.hidden) { setEmojiPanel(false); return; }
     if (els.profileModal && !els.profileModal.hidden) { closeProfile(); return; }
     if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
   });
@@ -4324,6 +4934,13 @@
     applyFontSize('m');
   }
   syncNotificationControls();
+  setInterval(() => {
+    if (!state.me) return;
+    renderUsers();
+    renderPeerHeader();
+    refreshProfileIfOpen();
+    if (chessSettingsOpen()) renderChessPane();
+  }, 30000);
 
   setBgMode('auth');
   document.addEventListener('pointerdown', resumeBgVideo, { passive: true });

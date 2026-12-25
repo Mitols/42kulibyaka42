@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Смоук-тест протокола «кулебяка»: HTTP, регистрация по почте с кодом, чат, группы, сигналинг звонков."""
 import asyncio
+import base64
 import json
 import re
 import sys
@@ -247,6 +248,59 @@ async def main():
         hist = await recv_until(alice, "history")
         assert [m["text"] for m in hist["messages"]] == ["Привет, Боб!", "Привет!"], hist
 
+        # --- загрузка фото и файлов, сообщения с вложениями ---
+        png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        await alice.send(json.dumps({"type": "upload", "reqId": "u1", "name": "photo.png", "mime": "image/png", "data": "data:image/png;base64," + png_b64}))
+        up = await recv_until(alice, "upload_result")
+        assert up["reqId"] == "u1", up
+        att_img = up["attachment"]
+        assert att_img["kind"] == "image" and att_img["url"].startswith("/uploads/") and att_img["url"].endswith(".png"), att_img
+        assert att_img["name"] == "photo.png" and att_img["size"] > 0, att_img
+        with urllib.request.urlopen(BASE + att_img["url"], timeout=5) as r:
+            assert r.status == 200 and r.read() == base64.b64decode(png_b64), "фото отдаётся по ссылке"
+            assert (r.headers.get("Content-Type") or "").startswith("image/png"), r.headers.get("Content-Type")
+        txt_b64 = base64.b64encode("привет, это файл".encode("utf-8")).decode("ascii")
+        await bob.send(json.dumps({"type": "upload", "reqId": "u2", "name": "заметка.txt", "mime": "text/plain", "data": "data:text/plain;base64," + txt_b64}))
+        up2 = await recv_until(bob, "upload_result")
+        att_file = up2["attachment"]
+        assert att_file["kind"] == "file" and att_file["url"].endswith(".bin"), att_file
+        with urllib.request.urlopen(BASE + att_file["url"], timeout=5) as r:
+            assert (r.headers.get("Content-Type") or "").startswith("application/octet-stream"), r.headers.get("Content-Type")
+            assert "attachment" in (r.headers.get("Content-Disposition") or ""), r.headers.get("Content-Disposition")
+            assert r.read() == "привет, это файл".encode("utf-8")
+        # битые данные
+        await alice.send(json.dumps({"type": "upload", "reqId": "u3", "name": "bad.png", "mime": "image/png", "data": "data:image/png;base64,@@@"}))
+        ue = await recv_until(alice, "upload_error")
+        assert ue["reqId"] == "u3" and ue["error"] == "bad_data", ue
+        # сообщение с фото и подписью
+        await alice.send(json.dumps({"type": "message", "to": B_LOW, "text": "Смотри фото", "attachment": att_img, "tempId": "att1"}))
+        echo_att = await recv_until(alice, "message", lambda m: m.get("tempId") == "att1")
+        assert echo_att["attachment"]["url"] == att_img["url"] and echo_att["text"] == "Смотри фото", echo_att
+        got_att = await recv_until(bob, "message", lambda m: m.get("tempId") is None and m.get("text") == "Смотри фото")
+        assert got_att["attachment"]["kind"] == "image" and got_att["attachment"]["url"] == att_img["url"], got_att
+        # сообщение без текста, только файл
+        await bob.send(json.dumps({"type": "message", "to": A, "text": "", "attachment": att_file, "tempId": "att2"}))
+        got_file = await recv_until(alice, "message", lambda m: m.get("attachment", {}).get("url") == att_file["url"])
+        assert got_file["text"] == "" and got_file["attachment"]["name"] == "заметка.txt", got_file
+        # поддельная ссылка во вложении не проходит
+        await alice.send(json.dumps({"type": "message", "to": B_LOW, "text": "", "attachment": {"url": "/etc/passwd", "kind": "image"}, "tempId": "att3"}))
+        try:
+            await recv_until(bob, "message", lambda m: m.get("tempId") == "att3" or (m.get("attachment") or {}).get("url") == "/etc/passwd", timeout=0.6)
+            raise AssertionError("поддельное вложение не должно доставляться")
+        except asyncio.TimeoutError:
+            pass
+        # история хранит вложения
+        await alice.send(json.dumps({"type": "history", "with": B}))
+        hist2 = await recv_until(alice, "history")
+        att_msgs = [m for m in hist2["messages"] if m.get("attachment")]
+        assert att_msgs and att_msgs[0]["attachment"]["url"] == att_img["url"], hist2
+        # файл вне /uploads не отдаётся
+        try:
+            urllib.request.urlopen(BASE + "/uploads/..%2fserver.py", timeout=5)
+            raise AssertionError("path traversal в /uploads должен быть запрещён")
+        except urllib.error.HTTPError as e:
+            assert e.code in (403, 404), e.code
+
         # --- группы: создание ---
         await alice.send(json.dumps({"type": "group-create", "name": "Наша компания", "members": [B_LOW, "нет такого"], "tempId": "g1"}))
         created_a = await recv_until(alice, "group_created")
@@ -408,6 +462,9 @@ async def main():
         await a4.send(json.dumps({"type": "login", "name": EMAIL_A, "password": PASSWORD}))
         w4 = await recv_until(a4, "welcome")
         assert w4["me"] == A and any(g["id"] == gid for g in w4["groups"]), w4
+        # у отключившегося Боба есть время последнего визита (lastSeen)
+        b_off = next(u for u in w4["users"] if u["name"] == B)
+        assert b_off["online"] is False and b_off["lastSeen"] > 0, b_off
         await a4.send(json.dumps({"type": "call-offer", "to": B, "callId": "call-3", "media": "audio", "sdp": {}}))
         failed = await recv_until(a4, "call-failed")
         assert failed["reason"] == "offline", failed

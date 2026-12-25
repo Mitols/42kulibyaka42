@@ -1919,3 +1919,285 @@ body[data-font="l"] .msg-text { font-size: 16.5px; }
 .chess-moves .mv-num { color: var(--tg-text-2); }
 .chess-moves .mv-pair { display: inline-flex; gap: 6px; }
 .chess-moves .mv-empty { color: var(--tg-text-2); }
+
+/* --- плавающее окно шахмат, новые фигуры, плавные ходы --- */
+.chess-window {
+  position: fixed;
+  z-index: 70;
+  right: 18px;
+  bottom: 18px;
+  width: min(94vw, 372px);
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--tg-modal, #17212b);
+  color: var(--tg-text, #e9effc);
+  border: 1px solid var(--tg-line, rgba(255, 255, 255, 0.1));
+  border-radius: 18px;
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  animation: chessWinIn 0.2s ease;
+}
+@keyframes chessWinIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.chess-win-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 8px 10px;
+  background: var(--tg-card);
+  border-bottom: 1px solid var(--tg-line);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  flex: 0 0 auto;
+}
+.chess-win-head.dragging { cursor: grabbing; }
+.chess-win-grip { display: flex; color: var(--tg-text-2); flex: 0 0 auto; }
+.chess-win-head .chess-title { flex: 1 1 auto; font-size: 14px; margin: 0; }
+.chess-win-btn { width: 30px; height: 30px; border-radius: 9px; color: var(--tg-text-2); flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; }
+.chess-win-btn:hover { background: var(--tg-hover); color: var(--tg-text); }
+.chess-win-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.chess-window .chess-status { margin-bottom: 0; padding: 8px 12px; font-size: 13.5px; }
+.chess-window .chess-board-wrap { max-width: 100%; }
+.chess-window .chess-controls { margin-top: 0; }
+.chess-window .chess-moves { max-height: 62px; min-height: 34px; padding: 6px 10px; font-size: 12.5px; }
+.chess-window .chess-draw-offer { margin-top: 0; }
+
+.chess-chip {
+  position: fixed;
+  z-index: 70;
+  right: 18px;
+  bottom: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 24px;
+  border: 1px solid var(--tg-line, rgba(255, 255, 255, 0.12));
+  background: var(--tg-modal, #17212b);
+  color: var(--tg-text, #e9effc);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.chess-chip:hover { filter: brightness(1.08); }
+.chess-chip-ico { font-size: 18px; line-height: 1; }
+
+.chess-active {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--tg-card);
+  border: 1px solid var(--tg-line);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--tg-text);
+}
+.chess-active .btn { padding: 7px 12px; font-size: 13px; flex: 0 0 auto; }
+
+/* Фигуры: объёмные векторные (стиль Chess.com) */
+.chess-sq { overflow: visible; }
+.chess-sq .pc {
+  position: absolute;
+  inset: 4% 5%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-shadow: none;
+  will-change: transform;
+}
+.chess-sq .pc > svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1.5px 1.2px rgba(0, 0, 0, 0.4)); }
+.chess-sq .pc > img { height: 100%; width: auto; max-width: 100%; object-fit: contain; image-rendering: pixelated; filter: drop-shadow(0 1.5px 1.5px rgba(0, 0, 0, 0.45)); }
+.chess-sq .pc.pc-king { inset: 1% 2%; }
+.pc.pc-w { --pc-body: #fbf8ee; --pc-out: #3d3b36; --pc-deco: #c9c2ad; }
+.pc.pc-b { --pc-body: #33343b; --pc-out: #0e0e12; --pc-deco: #8b8d9c; }
+.chess-promo-card button .pc { position: static; display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; }
+.chess-promo-card button { padding: 4px; }
+.chess-promo-card button .pc > svg { width: 100%; height: 100%; }
+.chess-promo-card button .pc > svg { filter: none; }
+
+.chess-sq.dragging { z-index: 30; }
+.chess-sq.droptarget { box-shadow: inset 0 0 0 3px var(--accent); }
+.chess-sq .pc.pc-drag { z-index: 35; will-change: transform; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45)); }
+.chess-ghost {
+  position: fixed;
+  z-index: 65;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.chess-ghost > svg, .chess-ghost > img { width: 100%; height: 100%; object-fit: contain; }
+.chess-ghost img { image-rendering: pixelated; }
+
+/* --- смайлики, фото, файлы --- */
+.composer { align-items: flex-end; }
+.composer-tools { display: flex; align-items: flex-end; gap: 2px; flex: 0 0 auto; }
+.composer-tools .comp-tool {
+  width: 40px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--tg-text-2);
+  border-radius: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.composer-tools .comp-tool:hover { background: var(--tg-hover); color: var(--accent); }
+.composer-tools .comp-tool.active { color: var(--accent); background: var(--tg-active); }
+
+.emoji-panel {
+  margin: 0 14px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--tg-line);
+  background: var(--tg-modal);
+  color: var(--tg-text);
+  box-shadow: var(--tg-shadow);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.emoji-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tg-text-2);
+  border-bottom: 1px solid var(--tg-line);
+}
+.emoji-panel-head .icon-btn { width: 26px; height: 26px; border-radius: 8px; color: var(--tg-text-2); display: inline-flex; align-items: center; justify-content: center; }
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 2px;
+  padding: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.emoji-btn {
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  font-size: 22px;
+  line-height: 1;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.emoji-btn:hover { background: var(--tg-hover); }
+
+.msg-attachment { margin-top: 4px; }
+.msg .msg-text:empty { display: none; }
+.msg-img {
+  display: block;
+  max-width: min(260px, 100%);
+  max-height: 280px;
+  border-radius: 10px;
+  cursor: zoom-in;
+  background: rgba(0, 0, 0, 0.2);
+  object-fit: cover;
+  margin-top: 2px;
+}
+.msg-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.16);
+  color: inherit;
+  text-decoration: none;
+  min-width: 170px;
+  max-width: 260px;
+}
+body[data-theme="light"] .msg-file { background: rgba(0, 0, 0, 0.06); }
+.msg-file:hover { filter: brightness(1.1); }
+.msg-file-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  flex: 0 0 auto;
+}
+.msg-file-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.msg-file-name { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-file-size { font-size: 11.5px; opacity: 0.7; }
+.msg.uploading .msg-text { opacity: 0.8; }
+
+.img-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(4, 8, 16, 0.92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+}
+.img-viewer img { max-width: 94vw; max-height: 82vh; border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); }
+.img-viewer-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.img-viewer-open { color: #9fc0ff; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .chess-window { width: min(96vw, 360px); right: 2vw; bottom: 12px; }
+  .composer-tools .comp-tool { width: 34px; }
+  .composer { gap: 6px; }
+  .emoji-panel { margin: 0 10px 6px; }
+}
+/* призрак съеденной фигуры и перетаскивание */
+.chess-ghost .pc {
+  position: absolute;
+  inset: 4% 5%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.chess-ghost .pc.pc-king { inset: 1% 2%; }
+.chess-ghost .pc > svg { width: 100%; height: 100%; display: block; }
+.chess-ghost .pc > img { height: 100%; width: auto; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
+.chess-board.dragging-piece { cursor: grabbing; }
+.chess-sq .pc.pc-drag svg, .chess-sq .pc.pc-drag img { filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5)); }
