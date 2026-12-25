@@ -2313,15 +2313,30 @@ def ice_servers():
         "stun:stun.cloudflare.com:3478,stun:stun.sipnet.ru:3478,stun:stun.sipnet.ru:3479",
     )
     servers = [{"urls": [u.strip() for u in stun.split(",") if u.strip()]}]
-    turn = os.environ.get("TURN_URL", "")
-    if turn:
+    turn = os.environ.get("TURN_URL", "").strip()
+    turn_user = os.environ.get("TURN_USER", "").strip()
+    turn_pass = os.environ.get("TURN_PASS", "").strip()
+    if not turn:
         servers.append(
             {
-                "urls": [u.strip() for u in turn.split(",") if u.strip()],
-                "username": os.environ.get("TURN_USER", ""),
-                "credential": os.environ.get("TURN_PASS", ""),
+                "urls": [
+                    "turn:eu-central.turnix.io:3478?transport=udp",
+                    "turn:eu-central.turnix.io:3478?transport=tcp",
+                    "turns:eu-central.turnix.io:443?transport=udp",
+                    "turns:eu-central.turnix.io:443?transport=tcp",
+                ],
+                "username": "2756f008-173a-4aa8-ae2c-abd3d7ca612e",
+                "credential": "e1b10cc7efc7be616be0f5b920fa2308",
             }
         )
+        return servers
+    servers.append(
+        {
+            "urls": [u.strip() for u in turn.split(",") if u.strip()],
+            "username": turn_user,
+            "credential": turn_pass,
+        }
+    )
     return servers
 
 
