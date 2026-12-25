@@ -260,8 +260,11 @@ def find_user_by_username(username):
 
 
 def gen_username():
+    reserved = set(RESERVED_USERNAMES.values())
     for _ in range(200):
         uname = "@" + "".join(str(secrets.randbelow(10)) for _ in range(USERNAME_DIGITS))
+        if uname in reserved:
+            continue
         if find_user_by_username(uname) is None:
             return uname
     return "@" + secrets.token_hex(4)
@@ -871,7 +874,7 @@ async def finish_verified_registration(ws, rec):
         return None
     entry = {
         "name": name,
-        "username": gen_username(),
+        "username": RESERVED_USERNAMES.get(key) or gen_username(),
         "email": rec["email"],
         "hash": hash_password(rec["password"]),
         "token": secrets.token_urlsafe(32),
@@ -1474,7 +1477,7 @@ async def handle_profile_update(ws, me, msg):
                 await send_json(ws, {"type": "profile_error", "error": "bad_name"})
                 return
             new_key = find_user_key(new_name)
-            if new_key != find_user_key(old_name) and new_key in db["users"]:
+            if new_key != find_user_key(old_name) and (new_key in db["users"] or new_key in RESERVED_USERNAMES):
                 await send_json(ws, {"type": "profile_error", "error": "name_taken"})
                 return
             rename_user(entry, new_name)
