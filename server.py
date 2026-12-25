@@ -304,6 +304,10 @@ def ensure_usernames():
         if not isinstance(entry.get("friends"), list):
             entry["friends"] = []
             changed = True
+        for field in ("friendRequests", "friendOut"):
+            if not isinstance(entry.get(field), list):
+                entry[field] = []
+                changed = True
     if changed:
         save_db()
         print("[db] юзернеймы пользователей обновлены", flush=True)
@@ -320,6 +324,49 @@ def friend_usernames(entry):
         if uname in known and uname not in out:
             out.append(uname)
     return out
+
+
+def is_friend_of(entry, other):
+    """Проверяет, что other — подтверждённый друг entry."""
+    if not isinstance(entry, dict) or not isinstance(other, dict) or other is entry:
+        return False
+    uname = other.get("username") or ""
+    return bool(uname) and uname in (entry.get("friends") or [])
+
+
+def friend_requests_for(entry):
+    """Входящие заявки в друзья: [{'username', 'name', 'avatar', 'bio'}]."""
+    friends = set(entry.get("friends") or [])
+    out = []
+    seen = set()
+    for uname in entry.get("friendRequests", []) or []:
+        target = find_user_by_username(uname)
+        if target is None or target is entry:
+            continue
+        tu = target.get("username") or ""
+        if not tu or tu in friends or tu in seen:
+            continue
+        seen.add(tu)
+        out.append({"username": tu, "name": target["name"], "avatar": target.get("avatar", ""), "bio": target.get("bio", "")})
+    return out
+
+
+def friend_out_for(entry):
+    """Юзернеймы, которым я отправил(а) заявку и жду ответа."""
+    friends = set(entry.get("friends") or [])
+    out = []
+    for uname in entry.get("friendOut", []) or []:
+        target = find_user_by_username(uname)
+        if target is None or target is entry:
+            continue
+        tu = target.get("username") or ""
+        if tu and tu not in friends and tu not in out:
+            out.append(tu)
+    return out
+
+
+def friend_requests_payload(entry):
+    return {"type": "friend_requests_updated", "requests": friend_requests_for(entry), "outgoing": friend_out_for(entry)}
 
 
 # ------------------------------------------------------------------------ Почта
@@ -860,6 +907,8 @@ async def send_welcome(ws, entry):
                 "avatar": entry.get("avatar", ""),
             },
             "friends": friend_usernames(entry),
+            "friendRequests": friend_requests_for(entry),
+            "friendOut": friend_out_for(entry),
             "users": public_users(),
             "groups": public_groups(),
             "chessGames": chess_games_for(entry["name"]),
@@ -898,6 +947,8 @@ async def finish_verified_registration(ws, rec):
         "bio": "",
         "avatar": "",
         "friends": [],
+        "friendRequests": [],
+        "friendOut": [],
     }
     db["users"][key] = entry
     db["pending"].pop(rec["email_cf"], None)
@@ -1014,6 +1065,9 @@ async def handle_auth(ws, msg):
             "hash": hash_password(password),
             "token": secrets.token_urlsafe(32),
             "created": int(time.time()),
+            "friends": [],
+            "friendRequests": [],
+            "friendOut": [],
         }
         db["users"][key] = entry
         save_db()
@@ -1294,10 +1348,12 @@ async def handle_group(ws, me, msg):
         raw_members = msg.get("members")
         if not isinstance(raw_members, list):
             raw_members = []
+        creator = db["users"].get(find_user_key(me))
         members = [me]
         for raw_name in raw_members[:200]:
             resolved = resolve_user(raw_name)
-            if resolved and resolved not in members:
+            member_entry = db["users"].get(find_user_key(resolved)) if resolved else None
+            if resolved and is_friend_of(creator, member_entry) and resolved not in members and resolved != me:
                 members.append(resolved)
             if len(members) >= 100:
                 break
@@ -1334,10 +1390,12 @@ async def group_add_impl(ws, me, msg):
     raw_members = msg.get("members")
     if not isinstance(raw_members, list):
         return True
+    actor = db["users"].get(find_user_key(me))
     added = []
     for raw_name in raw_members[:200]:
         resolved = resolve_user(raw_name)
-        if resolved and resolved not in group["members"]:
+        member_entry = db["users"].get(find_user_key(resolved)) if resolved else None
+        if resolved and is_friend_of(actor, member_entry) and resolved not in group["members"]:
             group["members"].append(resolved)
             added.append(resolved)
         if len(group["members"]) >= 100:
@@ -1633,6 +1691,7 @@ async def handle_change_password(ws, me, msg):
 
 
 async def handle_friend_add(ws, me, msg):
+    """Отправляет заявку в друзья. Если встречная заявка уже есть — сразу дружба."""
     entry = db["users"].get(find_user_key(me))
     if entry is None:
         return
@@ -1650,23 +1709,118 @@ async def handle_friend_add(ws, me, msg):
         return
     fa = entry.setdefault("friends", [])
     fb = target.setdefault("friends", [])
-    changed = False
+    reqs_a = entry.setdefault("friendRequests", [])
+    reqs_b = target.setdefault("friendRequests", [])
+    out_a = entry.setdefault("friendOut", [])
+    out_b = target.setdefault("friendOut", [])
+    target_ws = connections.get(target["name"])
+
+    if b in fa or a in fb:
+        await send_json(ws, {"type": "friend_error", "error": "already_friends"})
+        return
+
+    # Встречная заявка: target уже отправлял(а) заявку мне (она лежит в моих входящих) -> сразу друзья
+    if b in reqs_a:
+        while b in reqs_a:
+            reqs_a.remove(b)
+        while a in out_b:
+            out_b.remove(a)
+        while b in out_a:
+            out_a.remove(b)
+        if b not in fa:
+            fa.append(b)
+        if a not in fb:
+            fb.append(a)
+        save_db()
+        await send_json(ws, {"type": "friends_updated", "friends": friend_usernames(entry)})
+        await send_json(ws, friend_requests_payload(entry))
+        await send_json(ws, {"type": "friend_added", "by": target["name"], "self_action": True})
+        if target_ws is not None:
+            await send_json(target_ws, {"type": "friends_updated", "friends": friend_usernames(target)})
+            await send_json(target_ws, friend_requests_payload(target))
+            await send_json(target_ws, {"type": "friend_added", "by": entry["name"]})
+        return
+
+    if b in out_a:
+        await send_json(ws, {"type": "friend_request_sent", "username": b, "to": target["name"], "already": True})
+        await send_json(ws, friend_requests_payload(entry))
+        return
+
+    out_a.append(b)
+    if a not in reqs_b:
+        reqs_b.append(a)
+    save_db()
+    await send_json(ws, {"type": "friend_request_sent", "username": b, "to": target["name"]})
+    await send_json(ws, friend_requests_payload(entry))
+    if target_ws is not None:
+        await send_json(target_ws, {"type": "friend_request", "from": entry["name"], "username": a})
+        await send_json(target_ws, friend_requests_payload(target))
+
+
+async def handle_friend_accept(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    target = find_user_by_username(msg.get("username"))
+    if target is None or target is entry:
+        await send_json(ws, {"type": "friend_error", "error": "not_found"})
+        return
+    a = entry.get("username", "")
+    b = target.get("username", "")
+    if not a or not b:
+        await send_json(ws, {"type": "friend_error", "error": "not_found"})
+        return
+    reqs_a = entry.setdefault("friendRequests", [])
+    if b not in reqs_a and b not in (entry.get("friends") or []):
+        await send_json(ws, {"type": "friend_error", "error": "no_request"})
+        return
+    while b in reqs_a:
+        reqs_a.remove(b)
+    while a in (target.get("friendOut") or []):
+        target["friendOut"].remove(a)
+    while b in (entry.get("friendOut") or []):
+        entry["friendOut"].remove(b)
+    fa = entry.setdefault("friends", [])
+    fb = target.setdefault("friends", [])
     if b not in fa:
         fa.append(b)
-        changed = True
     if a not in fb:
         fb.append(a)
-        changed = True
-    if changed:
-        save_db()
+    save_db()
     await send_json(ws, {"type": "friends_updated", "friends": friend_usernames(entry)})
+    await send_json(ws, friend_requests_payload(entry))
+    await send_json(ws, {"type": "friend_added", "by": target["name"], "self_action": True})
     target_ws = connections.get(target["name"])
     if target_ws is not None:
         await send_json(target_ws, {"type": "friends_updated", "friends": friend_usernames(target)})
-        if changed:
-            await send_json(target_ws, {"type": "friend_added", "by": entry["name"]})
-    if changed:
-        await send_json(ws, {"type": "friend_added", "by": target["name"], "self_action": True})
+        await send_json(target_ws, friend_requests_payload(target))
+        await send_json(target_ws, {"type": "friend_added", "by": entry["name"]})
+
+
+async def handle_friend_decline(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    target = find_user_by_username(msg.get("username"))
+    if target is None or target is entry:
+        await send_json(ws, {"type": "friend_error", "error": "not_found"})
+        return
+    a = entry.get("username", "")
+    b = target.get("username", "")
+    reqs_a = entry.setdefault("friendRequests", [])
+    if b not in reqs_a:
+        await send_json(ws, {"type": "friend_error", "error": "no_request"})
+        return
+    while b in reqs_a:
+        reqs_a.remove(b)
+    while a in (target.get("friendOut") or []):
+        target["friendOut"].remove(a)
+    save_db()
+    await send_json(ws, friend_requests_payload(entry))
+    target_ws = connections.get(target["name"])
+    if target_ws is not None:
+        await send_json(target_ws, {"type": "friend_requests_updated", "requests": friend_requests_for(target), "outgoing": friend_out_for(target)})
+        await send_json(target_ws, {"type": "friend_request_declined", "by": entry["name"], "username": a})
 
 
 async def handle_friend_remove(ws, me, msg):
@@ -1686,12 +1840,18 @@ async def handle_friend_remove(ws, me, msg):
     if a in target.get("friends", []):
         target["friends"].remove(a)
         changed = True
+    for bucket, val in ((entry.get("friendRequests") or [], b), (entry.get("friendOut") or [], b), (target.get("friendRequests") or [], a), (target.get("friendOut") or [], a)):
+        while val in bucket:
+            bucket.remove(val)
+            changed = True
     if changed:
         save_db()
     await send_json(ws, {"type": "friends_updated", "friends": friend_usernames(entry)})
+    await send_json(ws, friend_requests_payload(entry))
     target_ws = connections.get(target["name"])
     if target_ws is not None:
         await send_json(target_ws, {"type": "friends_updated", "friends": friend_usernames(target)})
+        await send_json(target_ws, friend_requests_payload(target))
 
 
 # ------------------------------------------------------------------------- Шахматы
@@ -1987,6 +2147,10 @@ async def handle_message(ws, me, msg):
         await handle_change_password(ws, me, msg)
     elif kind == "friend-add":
         await handle_friend_add(ws, me, msg)
+    elif kind == "friend-accept":
+        await handle_friend_accept(ws, me, msg)
+    elif kind == "friend-decline":
+        await handle_friend_decline(ws, me, msg)
     elif kind == "friend-remove":
         await handle_friend_remove(ws, me, msg)
     elif kind in ("chess-invite", "chess-accept", "chess-decline", "chess-cancel", "chess-move", "chess-resign",

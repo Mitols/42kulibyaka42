@@ -86,17 +86,35 @@ class User:
         self.page.wait_for_selector("#app:not([hidden])", timeout=10000)
         expect(self.page.locator("#me-name")).to_have_text(name)
 
+    def add_friend_request(self, peer):
+        page = self.page
+        page.fill("#search", peer)
+        row = page.locator("#users .user", has_text=peer).first
+        row.wait_for(timeout=10000)
+        add = row.locator("button.user-add")
+        if add.count() > 0:
+            add.click()
+            expect(row.locator(".user-add.sent")).to_have_count(1, timeout=5000)
+        page.fill("#search", "")
+
+    def accept_friend_request(self, peer):
+        page = self.page
+        row = page.locator("#users .user-request", has_text=peer).first
+        row.wait_for(timeout=10000)
+        row.locator(".req-accept").click()
+        expect(page.locator("#users .user-request", has_text=peer)).to_have_count(0, timeout=5000)
+
     def open_user(self, peer):
         page = self.page
         page.fill("#search", peer)
-        row = page.locator(".user", has_text=peer).first
+        row = page.locator("#users .user", has_text=peer).first
         row.wait_for(timeout=10000)
-        add = row.locator(".user-add")
+        add = row.locator("button.user-add")
         if add.count() > 0:
             add.click()
-            expect(page.locator(".user", has_text=peer).first.locator(".user-add")).to_have_count(0, timeout=5000)
+            expect(row.locator(".user-add.sent")).to_have_count(1, timeout=5000)
         page.fill("#search", "")
-        page.locator(".user", has_text=peer).first.click()
+        page.locator("#users .user", has_text=peer).first.click()
         expect(self.page.locator("#peer-name")).to_have_text(peer)
 
     def open_group(self, group_name):
@@ -210,6 +228,16 @@ def main():
         expect(row_b.locator(".user-sub")).to_contain_text("@")
         expect(row_b.locator(".user-sub")).to_contain_text("в сети")
         a.page.fill("#search", "")
+        # поиск работает только по полному имени или @юзернейму
+        a.page.fill("#search", n_b[:4])
+        expect(a.page.locator("#users .user", has_text=n_b)).to_have_count(0, timeout=3000)
+        expect(a.page.locator("#users .users-empty")).to_be_visible()
+        a.page.fill("#search", "")
+        # заявка в друзья: Алина отправляет, Борис одобряет
+        a.add_friend_request(n_b)
+        expect(a.page.locator("#users .user", has_text=n_b)).to_have_count(0, timeout=500)
+        b.accept_friend_request(n_a)
+        a.page.locator("#users .user", has_text=n_b).first.wait_for(timeout=8000)
         a.open_user(n_b)
         b.open_user(n_a)
         a.page.fill("#input", "Привет, Борис!")
@@ -217,6 +245,11 @@ def main():
         expect(b.page.locator(".msg.in .msg-text")).to_have_text("Привет, Борис!", timeout=5000)
         expect(a.page.locator(".msg.out .msg-text")).to_have_text("Привет, Борис!")
         log("личный чат работает")
+
+        # Алина и Лена — друзья (нужно для добавления Лены в группу)
+        a.add_friend_request(n_l)
+        listener.accept_friend_request(n_a)
+        a.page.locator("#users .user", has_text=n_l).first.wait_for(timeout=8000)
 
         # --- группа: создание, добавление участника ---
         a.page.click("#btn-new-group")

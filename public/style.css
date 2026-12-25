@@ -2333,15 +2333,18 @@ body[data-theme="light"] .msg-file { background: rgba(0, 0, 0, 0.06); }
 }
 .wheel-fx-elephant {
   position: absolute;
-  left: 0;
-  bottom: 3vh;
-  width: clamp(230px, 36vw, 520px);
+  inset: 0;
   pointer-events: none;
   z-index: 4;
-  animation: elephantRun 7.6s linear forwards;
+  overflow: hidden;
+}
+.wheel-elephant-item {
+  position: absolute;
+  left: 0;
+  animation: elephantRun 7.4s linear both;
   will-change: transform;
 }
-.wheel-fx-elephant img {
+.wheel-elephant-item img {
   display: block;
   width: 100%;
   height: auto;
@@ -2499,3 +2502,24 @@ body.wheel-shake .modal-card {
   cursor: pointer;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
+
+/* --- заявки в друзья --- */
+.req-btns { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.user-decline {
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 15px;
+  background: var(--tg-hover);
+  color: var(--tg-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.user-decline:hover { background: rgba(229, 72, 77, 0.16); color: #ff8f93; }
+.user-add.sent, .user-add.added.sent { background: var(--tg-hover); color: var(--tg-text-2); cursor: default; font-weight: 600; }
+.user-request .user-sub { white-space: normal; line-height: 1.3; }

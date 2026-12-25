@@ -139,22 +139,80 @@ async def main():
         uname_b = wb["profile"]["username"]
         assert uname_a != uname_b
         assert any(u["name"] == A and u.get("username") == uname_a for u in wb["users"]), wb["users"]
+        uname_c = wc["profile"]["username"]
+        # Заявка в друзья: Боб → Аня. Сразу в друзья не добавляет.
         await bob.send(json.dumps({"type": "friend-add", "username": uname_a}))
-        fb = await recv_until(bob, "friends_updated")
-        assert uname_a in fb["friends"], fb
+        sent = await recv_until(bob, "friend_request_sent")
+        assert sent["username"] == uname_a and sent["to"] == A and not sent.get("already"), sent
+        out_b = await recv_until(bob, "friend_requests_updated")
+        assert uname_a in out_b["outgoing"] and out_b["requests"] == [], out_b
+        req_a = await recv_until(alice, "friend_request")
+        assert req_a["from"] == B and req_a["username"] == uname_b, req_a
+        in_a = await recv_until(alice, "friend_requests_updated")
+        assert any(r["username"] == uname_b and r["name"] == B for r in in_a["requests"]), in_a
+        assert in_a["outgoing"] == [], in_a
+        # повторная заявка не дублируется
+        await bob.send(json.dumps({"type": "friend-add", "username": uname_a}))
+        sent2 = await recv_until(bob, "friend_request_sent")
+        assert sent2.get("already"), sent2
+        await recv_until(bob, "friend_requests_updated")
+        # пока заявка не одобрена — ещё не друзья, пригласить в шахматы нельзя
+        await alice.send(json.dumps({"type": "chess-invite", "username": uname_b, "color": "w"}))
+        ce_pending = await recv_until(alice, "chess_error")
+        assert ce_pending["error"] == "not_friend", ce_pending
+        # Аня одобряет заявку Боба
+        await alice.send(json.dumps({"type": "friend-accept", "username": uname_b}))
         fa = await recv_until(alice, "friends_updated")
         assert uname_b in fa["friends"], fa
-        added_b = await recv_until(bob, "friend_added")
-        assert added_b.get("self_action") and added_b["by"] == A, added_b
+        fa_req = await recv_until(alice, "friend_requests_updated")
+        assert fa_req["requests"] == [], fa_req
         added_a = await recv_until(alice, "friend_added")
-        assert added_a.get("by") == B and not added_a.get("self_action"), added_a
+        assert added_a.get("self_action") and added_a["by"] == B, added_a
+        fb = await recv_until(bob, "friends_updated")
+        assert uname_a in fb["friends"], fb
+        out_b2 = await recv_until(bob, "friend_requests_updated")
+        assert out_b2["outgoing"] == [], out_b2
+        added_b = await recv_until(bob, "friend_added")
+        assert added_b.get("by") == A and not added_b.get("self_action"), added_b
+        # Вера → заявка Ане, Аня отклоняет
+        await vera.send(json.dumps({"type": "friend-add", "username": uname_a}))
+        await recv_until(vera, "friend_request_sent")
+        await recv_until(vera, "friend_requests_updated")
+        await recv_until(alice, "friend_request")
+        await recv_until(alice, "friend_requests_updated")
+        await alice.send(json.dumps({"type": "friend-decline", "username": uname_c}))
+        declined_a = await recv_until(alice, "friend_requests_updated")
+        assert declined_a["requests"] == [], declined_a
+        await recv_until(vera, "friend_requests_updated")
+        declined_v = await recv_until(vera, "friend_request_declined")
+        assert declined_v["by"] == A and declined_v["username"] == uname_a, declined_v
+        # отклонённую заявку нельзя принять
+        await alice.send(json.dumps({"type": "friend-accept", "username": uname_c}))
+        no_req = await recv_until(alice, "friend_error")
+        assert no_req["error"] == "no_request", no_req
         # несуществующий юзернейм
         await bob.send(json.dumps({"type": "friend-add", "username": "@00000000"}))
         fe = await recv_until(bob, "friend_error")
         assert fe["error"] == "not_found", fe
+        # Встречная заявка: Вера → Боб, затем Боб → Вера — сразу друзья
+        await vera.send(json.dumps({"type": "friend-add", "username": uname_b}))
+        await recv_until(vera, "friend_request_sent")
+        await recv_until(vera, "friend_requests_updated")
+        await recv_until(bob, "friend_request")
+        await recv_until(bob, "friend_requests_updated")
+        await bob.send(json.dumps({"type": "friend-add", "username": uname_c}))
+        auto_b = await recv_until(bob, "friends_updated")
+        assert uname_c in auto_b["friends"], auto_b
+        await recv_until(bob, "friend_requests_updated")
+        auto_added_b = await recv_until(bob, "friend_added")
+        assert auto_added_b.get("self_action") and auto_added_b["by"] == C, auto_added_b
+        auto_v = await recv_until(vera, "friends_updated")
+        assert uname_b in auto_v["friends"], auto_v
+        await recv_until(vera, "friend_requests_updated")
+        auto_added_v = await recv_until(vera, "friend_added")
+        assert not auto_added_v.get("self_action") and auto_added_v["by"] == B, auto_added_v
 
         # --- шахматы: приглашение друга, ходы, ничья, сдача ---
-        uname_c = wc["profile"]["username"]
         # пригласить можно только друга
         await alice.send(json.dumps({"type": "chess-invite", "username": uname_c, "color": "w"}))
         ce = await recv_until(alice, "chess_error")
@@ -302,7 +360,7 @@ async def main():
             assert e.code in (403, 404), e.code
 
         # --- группы: создание ---
-        await alice.send(json.dumps({"type": "group-create", "name": "Наша компания", "members": [B_LOW, "нет такого"], "tempId": "g1"}))
+        await alice.send(json.dumps({"type": "group-create", "name": "Наша компания", "members": [B_LOW, C_LOW, "нет такого"], "tempId": "g1"}))
         created_a = await recv_until(alice, "group_created")
         gid = created_a["group"]["id"]
         assert created_a["group"]["members"] == [A, B], created_a

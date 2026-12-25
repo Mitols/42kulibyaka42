@@ -103,6 +103,8 @@
     profileStatus: $('profile-status'),
     profileBio: $('profile-bio'),
     profileAddFriend: $('profile-add-friend'),
+    profileAcceptFriend: $('profile-accept-friend'),
+    profileDeclineFriend: $('profile-decline-friend'),
     profileMessage: $('profile-message'),
     profileCall: $('profile-call'),
     profileRemoveFriend: $('profile-remove-friend'),
@@ -231,6 +233,8 @@
     }],
     meProfile: null,
     friends: new Set(),
+    friendRequests: [],
+    friendOut: new Set(),
     chess: null,
     chessGames: new Map(),
     chessBotLevel: 'medium',
@@ -911,6 +915,8 @@
     state.messages.clear();
     state.unread.clear();
     state.friends = new Set();
+    state.friendRequests = [];
+    state.friendOut = new Set();
     state.chess = null;
     state.chessGames = new Map();
     if (state.wheelEffectActive) endWheelEffect();
@@ -1031,11 +1037,25 @@
         onFriendsUpdated(msg);
         break;
       case 'friend_added':
-        showToast(msg.self_action ? `Вы добавили ${msg.by} в друзья` : `${msg.by} добавил(а) вас в друзья`);
+        showToast(msg.self_action ? `${msg.by} теперь у вас в друзьях` : `${msg.by} принял(а) вашу заявку в друзья`);
+        break;
+      case 'friend_request_sent':
+        showToast(msg.already ? 'Заявка уже отправлена — ждём ответа' : `Заявка в друзья отправлена: ${msg.to}`);
+        break;
+      case 'friend_requests_updated':
+        onFriendRequestsUpdated(msg);
+        break;
+      case 'friend_request':
+        showToast(`${msg.from} хочет добавить вас в друзья`);
+        break;
+      case 'friend_request_declined':
+        showToast(`${msg.by} отклонил(а) вашу заявку в друзья`);
         break;
       case 'friend_error':
         if (msg.error === 'not_found') showToast('Пользователь с таким юзернеймом не найден');
         else if (msg.error === 'self') showToast('Это ваш собственный юзернейм');
+        else if (msg.error === 'already_friends') showToast('Вы уже друзья');
+        else if (msg.error === 'no_request') showToast('Заявка уже неактуальна');
         else showToast('Не удалось добавить в друзья');
         break;
       case 'password_changed':
@@ -1189,6 +1209,8 @@
       : { name: msg.me, username: '', email: msg.email || '', bio: '', avatar: '' };
     state.pendingAvatar = undefined;
     state.friends = new Set(msg.friends || []);
+    state.friendRequests = Array.isArray(msg.friendRequests) ? msg.friendRequests : [];
+    state.friendOut = new Set(msg.friendOut || []);
     state.chessGames = new Map((msg.chessGames || []).map((g) => [g.id, g]));
     loadUnread();
     updateTitleBadge();
@@ -1315,6 +1337,38 @@
     if (!wsSend({ type: 'friend-add', username })) showToast('Нет соединения с сервером');
   }
 
+  function findIncomingRequest(user) {
+    if (!user || !user.username) return null;
+    const uname = String(user.username).toLowerCase();
+    return state.friendRequests.find((r) => String(r.username || '').toLowerCase() === uname) || null;
+  }
+
+  function hasOutgoingRequest(user) {
+    if (!user || !user.username) return false;
+    return state.friendOut.has(user.username);
+  }
+
+  function acceptFriendRequest(username) {
+    if (!username) return;
+    if (!wsSend({ type: 'friend-accept', username })) showToast('Нет соединения с сервером');
+  }
+
+  function declineFriendRequest(username) {
+    if (!username) return;
+    if (!wsSend({ type: 'friend-decline', username })) { showToast('Нет соединения с сервером'); return; }
+    const low = String(username).toLowerCase();
+    state.friendRequests = state.friendRequests.filter((r) => String(r.username || '').toLowerCase() !== low);
+    renderUsers();
+    refreshProfileIfOpen();
+  }
+
+  function onFriendRequestsUpdated(msg) {
+    state.friendRequests = Array.isArray(msg.requests) ? msg.requests : [];
+    state.friendOut = new Set(msg.outgoing || []);
+    renderUsers();
+    refreshProfileIfOpen();
+  }
+
   function renderUsers() {
     if (!state.me) return;
     const rawQuery = els.search.value.trim();
@@ -1330,9 +1384,10 @@
     if (query) {
       const userMatches = allUsers
         .filter((u) => {
+          const name = u.name.toLowerCase();
           const uname = (u.username || '').toLowerCase();
-          return u.name.toLowerCase().includes(queryName)
-            || (uname && (uname === query || uname.slice(1).includes(queryName)));
+          if (query.startsWith('@')) return uname === query;
+          return name === query || uname === query || uname === '@' + query;
         })
         .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
       if (groups.length) {
@@ -1352,10 +1407,59 @@
       if (!groups.length && !userMatches.length) {
         const empty = document.createElement('div');
         empty.className = 'users-empty';
-        empty.textContent = 'Никого не нашли. Проверьте имя или @юзернейм — например @42424242.';
+        empty.textContent = 'Никого не нашли. Введите полное имя или @юзернейм целиком — например @42424242.';
         els.users.appendChild(empty);
       }
       return;
+    }
+
+    const friendReqs = [];
+    for (const r of state.friendRequests) {
+      const u = allUsers.find((x) => String(x.username || '').toLowerCase() === String(r.username || '').toLowerCase());
+      if (u) friendReqs.push({ req: r, user: u });
+    }
+    if (friendReqs.length) {
+      const head = document.createElement('div');
+      head.className = 'list-head';
+      head.textContent = `Заявки в друзья (${friendReqs.length})`;
+      els.users.appendChild(head);
+      for (const { req, user } of friendReqs) {
+        const item = document.createElement('div');
+        item.className = 'user user-request';
+        const main = document.createElement('button');
+        main.type = 'button';
+        main.className = 'user-main';
+        main.appendChild(makeAvatar(user.name, !!user.online));
+        const meta = document.createElement('div');
+        meta.className = 'user-meta';
+        const nm = document.createElement('div');
+        nm.className = 'user-name';
+        nm.textContent = user.name;
+        const sub = document.createElement('div');
+        sub.className = 'user-sub';
+        sub.textContent = `${req.username || user.username || ''} хочет добавить вас в друзья`;
+        meta.append(nm, sub);
+        main.appendChild(meta);
+        main.addEventListener('click', () => openProfile(user.name));
+        item.appendChild(main);
+        const btns = document.createElement('div');
+        btns.className = 'req-btns';
+        const acc = document.createElement('button');
+        acc.type = 'button';
+        acc.className = 'user-add req-accept';
+        acc.textContent = 'Принять';
+        acc.title = 'Принять заявку в друзья';
+        acc.addEventListener('click', (e) => { e.stopPropagation(); acceptFriendRequest(req.username || user.username); });
+        const dec = document.createElement('button');
+        dec.type = 'button';
+        dec.className = 'user-decline';
+        dec.textContent = 'Отклонить';
+        dec.title = 'Отклонить заявку';
+        dec.addEventListener('click', (e) => { e.stopPropagation(); declineFriendRequest(req.username || user.username); });
+        btns.append(acc, dec);
+        item.appendChild(btns);
+        els.users.appendChild(item);
+      }
     }
 
     const friends = allUsers
@@ -1412,16 +1516,43 @@
     item.appendChild(main);
 
     if (!friend) {
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'user-add';
-      add.textContent = '+ Добавить';
-      add.title = 'Добавить в друзья';
-      add.addEventListener('click', (e) => {
-        e.stopPropagation();
-        addFriendByUsername(u.username);
-      });
-      item.appendChild(add);
+      const incoming = findIncomingRequest(u);
+      const outgoing = hasOutgoingRequest(u);
+      if (incoming) {
+        const btns = document.createElement('div');
+        btns.className = 'req-btns';
+        const acc = document.createElement('button');
+        acc.type = 'button';
+        acc.className = 'user-add req-accept';
+        acc.textContent = 'Принять';
+        acc.title = 'Принять заявку в друзья';
+        acc.addEventListener('click', (e) => { e.stopPropagation(); acceptFriendRequest(u.username); });
+        const dec = document.createElement('button');
+        dec.type = 'button';
+        dec.className = 'user-decline';
+        dec.textContent = '✕';
+        dec.title = 'Отклонить заявку';
+        dec.addEventListener('click', (e) => { e.stopPropagation(); declineFriendRequest(u.username); });
+        btns.append(acc, dec);
+        item.appendChild(btns);
+      } else if (outgoing) {
+        const sent = document.createElement('span');
+        sent.className = 'user-add added sent';
+        sent.textContent = 'Запрос отправлен';
+        sent.title = 'Ждём ответа';
+        item.appendChild(sent);
+      } else {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'user-add';
+        add.textContent = '+ Добавить';
+        add.title = 'Отправить заявку в друзья';
+        add.addEventListener('click', (e) => {
+          e.stopPropagation();
+          addFriendByUsername(u.username);
+        });
+        item.appendChild(add);
+      }
     } else {
       const unread = state.unread.get(userKey(u.name)) || 0;
       if (unread > 0) {
@@ -2018,12 +2149,12 @@
   function renderGroupPicker() {
     els.groupMembers.textContent = '';
     const friends = [...state.users.values()]
-      .filter((u) => u.name !== state.me)
+      .filter((u) => isFriend(u))
       .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
     if (!friends.length) {
       const note = document.createElement('div');
       note.className = 'users-empty';
-      note.textContent = 'Пока нет других пользователей. Создайте группу и добавьте друзей позже, когда они зарегистрируются.';
+      note.textContent = 'Друзей пока нет. Найдите друга через поиск (полное имя или @юзернейм), отправьте заявку — после согласия его можно будет добавить в группу.';
       els.groupMembers.appendChild(note);
       return;
     }
@@ -2091,12 +2222,12 @@
     showAddError('');
     els.addMembers.textContent = '';
     const candidates = [...state.users.values()]
-      .filter((u) => u.name !== state.me && !g.members.includes(u.name))
+      .filter((u) => isFriend(u) && !g.members.includes(u.name))
       .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
     if (!candidates.length) {
       const note = document.createElement('div');
       note.className = 'users-empty';
-      note.textContent = 'Все знакомые уже в группе. Новые пользователи появятся здесь, когда зарегистрируются.';
+      note.textContent = 'Все ваши друзья уже в группе (или друзей пока нет). В группу можно добавлять только друзей.';
       els.addMembers.appendChild(note);
     } else {
       for (const u of candidates) {
@@ -3500,7 +3631,13 @@
     els.profileBio.textContent = bio || (isMe ? 'Описание не заполнено. Добавьте его в настройках.' : 'Описание не заполнено.');
     els.profileBio.classList.toggle('empty', !bio);
     const friend = !isMe && isFriend(u);
-    els.profileAddFriend.hidden = isMe || friend;
+    const incoming = !isMe && !friend ? findIncomingRequest(u) : null;
+    const outgoing = !isMe && !friend && hasOutgoingRequest(u);
+    els.profileAddFriend.hidden = isMe || friend || !!incoming;
+    els.profileAddFriend.disabled = !!outgoing;
+    els.profileAddFriend.textContent = outgoing ? 'Запрос отправлен' : 'Добавить в друзья';
+    if (els.profileAcceptFriend) els.profileAcceptFriend.hidden = !incoming;
+    if (els.profileDeclineFriend) els.profileDeclineFriend.hidden = !incoming;
     els.profileMessage.hidden = isMe || !friend;
     els.profileCall.hidden = isMe || !friend;
     els.profileRemoveFriend.hidden = isMe || !friend;
@@ -3535,6 +3672,20 @@
     if (u && u.username) addFriendByUsername(u.username);
     else showToast('У пользователя нет юзернейма');
   });
+  if (els.profileAcceptFriend) {
+    els.profileAcceptFriend.addEventListener('click', () => {
+      const name = profileModalName;
+      const u = name ? state.users.get(name) : null;
+      if (u && u.username) acceptFriendRequest(u.username);
+    });
+  }
+  if (els.profileDeclineFriend) {
+    els.profileDeclineFriend.addEventListener('click', () => {
+      const name = profileModalName;
+      const u = name ? state.users.get(name) : null;
+      if (u && u.username) declineFriendRequest(u.username);
+    });
+  }
   els.profileRemoveFriend.addEventListener('click', () => {
     const name = profileModalName;
     const u = name ? state.users.get(name) : null;
@@ -4893,6 +5044,7 @@
     { id: 'cats', title: 'Котики', label: 'КОТИКИ', weight: 30, emoji: '🐱', color: '#e67e22', color2: '#bd5f0c', desc: 'Одно из 5 видео с котиками' },
   ];
   const WHEEL_CATS = ['media/wheel/cat1.mp4', 'media/wheel/cat2.mp4', 'media/wheel/cat3.mp4', 'media/wheel/cat4.mp4', 'media/wheel/cat5.mp4'];
+  const WHEEL_VOLUME = 0.9;
   let wheelAudios = [];
   let wheelTimers = [];
 
@@ -5043,7 +5195,8 @@
     try {
       const o = opts || {};
       const a = new Audio(src);
-      a.volume = o.volume === undefined ? 1 : o.volume;
+      const baseVol = o.volume === undefined ? 1 : o.volume;
+      a.volume = Math.max(0, Math.min(1, baseVol * WHEEL_VOLUME));
       a.loop = !!o.loop;
       trackWheelAudio(a);
       const p = a.play();
@@ -5059,7 +5212,6 @@
     if (els.wheelFxElephant) els.wheelFxElephant.hidden = true;
     if (els.wheelFxMedusa) els.wheelFxMedusa.hidden = true;
     if (els.wheelFxClosed) els.wheelFxClosed.hidden = true;
-    if (els.wheelFxClose) els.wheelFxClose.hidden = true;
     if (els.wheelFxSound) els.wheelFxSound.hidden = true;
     if (els.wheelFxVideo) {
       const v = els.wheelFxVideo;
@@ -5091,6 +5243,7 @@
     v.className = 'wheel-fx-video' + (isScreamer ? ' screamer' : ' cats');
     v.src = src;
     v.currentTime = 0;
+    v.volume = WHEEL_VOLUME;
     v.onended = () => { if (state.wheelEffectActive) endWheelEffect(); };
     const p = v.play();
     if (p && typeof p.catch === 'function') p.catch(() => wheelSoundBlocked());
@@ -5104,7 +5257,7 @@
     img.src = 'media/wheel/spiders.png';
     img.alt = '';
     img.draggable = false;
-    const size = 100 + Math.random() * 130;
+    const size = 70 + Math.random() * 155;
     img.style.width = size + 'px';
     img.style.height = 'auto';
     wrap.appendChild(img);
@@ -5129,7 +5282,7 @@
     const angle = Math.atan2(y1 - y0, x1 - x0);
     img.style.transform = `rotate(${angle}rad)`;
     box.appendChild(wrap);
-    const dur = 2300 + Math.random() * 2700;
+    const dur = 1900 + Math.random() * 2500;
     const anim = wrap.animate(
       [{ transform: `translate(${x0}px, ${y0}px)` }, { transform: `translate(${x1}px, ${y1}px)` }],
       { duration: dur, delay, easing: 'linear', fill: 'both' }
@@ -5153,38 +5306,55 @@
     box.textContent = '';
     const W = Math.max(window.innerWidth, 320);
     const H = Math.max(window.innerHeight, 320);
-    for (let i = 0; i < 12; i += 1) {
-      spawnSpider(box, W, H, i * 130 + Math.random() * 120);
+    for (let i = 0; i < 30; i += 1) {
+      spawnSpider(box, W, H, i * 110 + Math.random() * 130);
     }
-    for (let k = 0; k < 7; k += 1) {
-      wheelLater(() => playWheelAudio('media/wheel/spider.mp3', { volume: 1 }), 150 + k * 850 + Math.random() * 250);
+    for (let k = 0; k < 13; k += 1) {
+      wheelLater(() => playWheelAudio('media/wheel/spider.mp3', { volume: 1 }), 120 + k * 620 + Math.random() * 200);
     }
-    wheelLater(() => { if (state.wheelEffectActive) endWheelEffect(); }, 7600);
+    wheelLater(() => { if (state.wheelEffectActive) endWheelEffect(); }, 9000);
   }
 
   function runWheelElephant() {
     const box = els.wheelFxElephant;
     if (!box) return;
+    box.textContent = '';
     box.hidden = false;
-    const img = box.querySelector('img');
-    box.style.animation = 'none';
-    if (img) img.style.animation = 'none';
-    void box.offsetWidth;
-    box.style.animation = '';
-    if (img) img.style.animation = '';
-    playWheelAudio('media/wheel/elephant1.mp3', { volume: 1 });
-    wheelLater(() => playWheelAudio('media/wheel/elephant2.mp3', { volume: 1 }), 1300);
-    wheelLater(() => playWheelAudio('media/wheel/elephant1.mp3', { volume: 1 }), 3200);
-    wheelLater(() => playWheelAudio('media/wheel/elephant2.mp3', { volume: 1 }), 4800);
-    wheelLater(() => playWheelAudio('media/wheel/elephant1.mp3', { volume: 1 }), 6200);
-    for (let t = 0; t < 6900; t += 330) {
+    const herd = [
+      { bottom: '1vh', width: 'min(44vw, 520px)', delay: 0, dur: 7.2 },
+      { bottom: '14vh', width: 'min(36vw, 420px)', delay: 0.3, dur: 7.7 },
+      { bottom: '26vh', width: 'min(30vw, 350px)', delay: 0.65, dur: 6.9 },
+      { bottom: '6vh', width: 'min(25vw, 300px)', delay: 1.0, dur: 7.9 },
+      { bottom: '19vh', width: 'min(21vw, 250px)', delay: 1.3, dur: 7.4 },
+    ];
+    let longest = 0;
+    for (const h of herd) {
+      const item = document.createElement('div');
+      item.className = 'wheel-elephant-item';
+      item.style.bottom = h.bottom;
+      item.style.width = h.width;
+      item.style.animationDelay = h.delay + 's';
+      item.style.animationDuration = h.dur + 's';
+      const img = document.createElement('img');
+      img.src = 'media/wheel/elephant.png';
+      img.alt = '';
+      img.draggable = false;
+      item.appendChild(img);
+      box.appendChild(item);
+      longest = Math.max(longest, h.delay + h.dur);
+    }
+    const sndTimes = [0, 650, 1400, 2100, 2900, 3700, 4600, 5400, 6300, 7100, 7900];
+    sndTimes.forEach((t, i) => {
+      wheelLater(() => playWheelAudio(i % 2 ? 'media/wheel/elephant2.mp3' : 'media/wheel/elephant1.mp3', { volume: 1 }), t);
+    });
+    for (let t = 0; t < longest * 1000 - 500; t += 330) {
       wheelLater(() => {
-        try { if (typeof tone === 'function') tone(62, 0.16, 0.32, 0, 'sine'); } catch (e) { /* ok */ }
+        try { if (typeof tone === 'function') tone(62, 0.16, 0.29, 0, 'sine'); } catch (e) { /* ok */ }
         document.body.classList.add('wheel-shake');
         setTimeout(() => document.body.classList.remove('wheel-shake'), 150);
       }, 250 + t);
     }
-    wheelLater(() => { if (state.wheelEffectActive) endWheelEffect(); }, 7900);
+    wheelLater(() => { if (state.wheelEffectActive) endWheelEffect(); }, Math.round(longest * 1000) + 700);
   }
 
   function runWheelPrize(prize) {
@@ -5196,7 +5366,6 @@
     if (els.wheelSpin) els.wheelSpin.disabled = true;
 
     if (prize.id === 'close') {
-      if (els.wheelFxClose) els.wheelFxClose.hidden = true;
       try { window.close(); } catch (e) { /* ok */ }
       wheelLater(() => {
         if (!state.wheelEffectActive) return;
@@ -5205,15 +5374,14 @@
       return;
     }
 
-    if (els.wheelFxClose) els.wheelFxClose.hidden = false;
-
     if (prize.id === 'screamer') {
       playWheelVideo('media/wheel/screamer.mp4', true);
       return;
     }
     if (prize.id === 'medusa') {
       if (els.wheelFxMedusa) els.wheelFxMedusa.hidden = false;
-      playWheelAudio('media/wheel/medusa.mp3', { volume: 1 });
+      const song = playWheelAudio('media/wheel/medusa.mp3', { volume: 1 });
+      if (song) song.onended = () => { if (state.wheelEffectActive) endWheelEffect(); };
       return;
     }
     if (prize.id === 'spiders') {
@@ -5262,12 +5430,6 @@
   }
 
   if (els.wheelSpin) els.wheelSpin.addEventListener('click', spinWheel);
-  if (els.wheelFxClose) els.wheelFxClose.addEventListener('click', endWheelEffect);
-  if (els.wheelFxVideo) {
-    els.wheelFxVideo.addEventListener('click', () => {
-      if (state.wheelEffectActive) endWheelEffect();
-    });
-  }
   if (els.wheelFxReopen) els.wheelFxReopen.addEventListener('click', () => location.reload());
   if (els.wheelFxSound) {
     els.wheelFxSound.addEventListener('click', () => {
@@ -5337,11 +5499,8 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (state.wheelEffectActive) {
-      if (els.wheelFxClosed && !els.wheelFxClosed.hidden) return;
-      endWheelEffect();
-      return;
-    }
+    if (state.wheelEffectActive) return;
+
     if (els.imgViewer && !els.imgViewer.hidden) { closeImageViewer(); return; }
     if (els.emojiPanel && !els.emojiPanel.hidden) { setEmojiPanel(false); return; }
     if (els.profileModal && !els.profileModal.hidden) { closeProfile(); return; }
