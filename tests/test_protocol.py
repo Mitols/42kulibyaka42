@@ -306,6 +306,42 @@ async def main():
         hist = await recv_until(alice, "history")
         assert [m["text"] for m in hist["messages"]] == ["Привет, Боб!", "Привет!"], hist
 
+        # --- редактирование и удаление своих сообщений ---
+        msg_a = next(m for m in hist["messages"] if m["from"] == A)
+        msg_b = next(m for m in hist["messages"] if m["from"] == B)
+        await alice.send(json.dumps({"type": "message-edit", "id": msg_a["id"], "text": "Привет, Боб! (исправлено)"}))
+        ed_a = await recv_until(alice, "message_edited", lambda m: m["id"] == msg_a["id"])
+        assert ed_a["text"] == "Привет, Боб! (исправлено)" and ed_a.get("edited", 0) > 0, ed_a
+        ed_b = await recv_until(bob, "message_edited", lambda m: m["id"] == msg_a["id"])
+        assert ed_b["text"] == ed_a["text"] and ed_b["from"] == A, ed_b
+        # чужое сообщение редактировать/удалять нельзя
+        await bob.send(json.dumps({"type": "message-edit", "id": msg_a["id"], "text": "взлом"}))
+        err1 = await recv_until(bob, "message_error")
+        assert err1["error"] == "not_owner" and err1["id"] == msg_a["id"], err1
+        await bob.send(json.dumps({"type": "message-delete", "id": msg_a["id"]}))
+        err2 = await recv_until(bob, "message_error")
+        assert err2["error"] == "not_owner", err2
+        # пустой текст без вложения не принимается
+        await alice.send(json.dumps({"type": "message-edit", "id": msg_a["id"], "text": "   "}))
+        err3 = await recv_until(alice, "message_error")
+        assert err3["error"] == "empty", err3
+        # несуществующее сообщение
+        await alice.send(json.dumps({"type": "message-delete", "id": "nope"}))
+        err4 = await recv_until(alice, "message_error")
+        assert err4["error"] == "not_found", err4
+        # удаление своего сообщения — обоим приходит message_deleted
+        await alice.send(json.dumps({"type": "message-delete", "id": msg_a["id"]}))
+        del_a = await recv_until(alice, "message_deleted", lambda m: m["id"] == msg_a["id"])
+        del_b = await recv_until(bob, "message_deleted", lambda m: m["id"] == msg_a["id"])
+        assert del_a["groupId"] is None and del_b["from"] == A, (del_a, del_b)
+        await alice.send(json.dumps({"type": "history", "with": B}))
+        hist_del = await recv_until(alice, "history")
+        texts_left = [m["text"] for m in hist_del["messages"]]
+        assert "Привет, Боб! (исправлено)" not in texts_left and "Привет!" in texts_left, texts_left
+        assert all(m["id"] != msg_a["id"] for m in hist_del["messages"]), hist_del
+        # сообщение Боба осталось нетронутым
+        assert any(m["id"] == msg_b["id"] for m in hist_del["messages"]), hist_del
+
         # --- загрузка фото и файлов, сообщения с вложениями ---
         png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         await alice.send(json.dumps({"type": "upload", "reqId": "u1", "name": "photo.png", "mime": "image/png", "data": "data:image/png;base64," + png_b64}))

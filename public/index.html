@@ -149,6 +149,11 @@
 
         <div id="messages" class="messages"></div>
 
+        <div id="edit-bar" class="edit-bar" hidden>
+          <span class="edit-bar-text">Редактирование сообщения</span>
+          <button type="button" id="edit-cancel" class="edit-cancel" title="Отменить редактирование" aria-label="Отменить редактирование">✕</button>
+        </div>
+
         <div id="emoji-panel" class="emoji-panel" hidden>
           <div class="emoji-panel-head">
             <span>Смайлики</span>
@@ -200,6 +205,9 @@
     </div>
     <button type="button" id="wheel-fx-sound" class="wheel-fx-sound" hidden>🔊 Нажмите, чтобы включить звук</button>
   </div>
+
+  <!-- Меню сообщения (редактировать/удалить) -->
+  <div id="msg-menu" class="msg-menu" hidden></div>
 
   <!-- Просмотр фото -->
   <div id="img-viewer" class="img-viewer" hidden>
@@ -305,6 +313,10 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
           <span>Уведомления</span>
         </button>
+        <button type="button" class="settings-tab" data-section="sound">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>
+          <span>Звук</span>
+        </button>
         <button type="button" class="settings-tab" data-section="security">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <span>Безопасность</span>
@@ -398,7 +410,29 @@
             <input type="checkbox" id="set-badge-title" class="toggle-input">
             <span class="toggle-ui" aria-hidden="true"></span>
           </label>
-          <div class="field-note">Уведомления работают, пока открыта вкладка с мессенджером.</div>
+          <div class="field-note">Уведомления работают, пока открыта вкладка с мессенджером. Громкость звуков настраивается во вкладке «Звук».</div>
+        </div>
+        <div class="settings-pane" data-pane="sound" hidden>
+          <h2 class="pane-title">Звук</h2>
+          <p class="settings-text">Настройте громкость звуков мессенджера. Значения сохраняются в этом браузере.</p>
+          <label class="setting-range-label" for="vol-notify">Громкость уведомлений <span id="vol-notify-val">100%</span></label>
+          <input type="range" id="vol-notify" class="settings-range" min="0" max="100" step="5" value="100">
+          <div class="field-note">Звук новых сообщений (сам сигнал включается в разделе «Уведомления»).</div>
+          <label class="setting-range-label" for="vol-call">Громкость звонка <span id="vol-call-val">100%</span></label>
+          <input type="range" id="vol-call" class="settings-range" min="0" max="100" step="5" value="100">
+          <div class="field-note">Громкость гудка при входящем звонке.</div>
+          <label class="toggle-row">
+            <span class="toggle-text">
+              <span class="toggle-title">Звук входящих звонков</span>
+              <span class="toggle-sub">Проигрывать гудок, когда вам звонят</span>
+            </span>
+            <input type="checkbox" id="set-ring" class="toggle-input">
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <div class="settings-actions">
+            <button type="button" id="sound-test-notify" class="btn">Проверить уведомление</button>
+            <button type="button" id="sound-test-call" class="btn">Проверить звонок</button>
+          </div>
         </div>
         <div class="settings-pane" data-pane="security" hidden>
           <h2 class="pane-title">Безопасность</h2>
@@ -547,12 +581,16 @@
 
   <!-- Экран личного звонка -->
   <div id="call-screen" class="call-screen" hidden>
+    <button type="button" id="btn-restore-call" class="round-btn mini-restore" title="Развернуть звонок" aria-label="Развернуть звонок" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+    </button>
     <video id="remote-video" class="remote-video" autoplay playsinline></video>
     <div id="remote-placeholder" class="call-placeholder">
       <div class="avatar huge" id="call-avatar"></div>
       <div class="call-peer-name" id="call-peer-name"></div>
     </div>
     <div id="call-hint" class="call-hint" hidden></div>
+    <div id="screen-badge" class="screen-badge" hidden>🖥 Демонстрация экрана</div>
     <video id="local-video" class="local-video" autoplay playsinline muted hidden></video>
     <div class="call-bar">
       <div id="call-timer" class="call-timer">Вызов…</div>
@@ -566,6 +604,12 @@
         <button type="button" id="btn-speaker" class="round-btn" title="Выключить звук собеседника" aria-label="Звук собеседника">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>
         </button>
+        <button type="button" id="btn-screen" class="round-btn" title="Показать экран" aria-label="Показать экран">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M12 13V8"/><path d="M9.5 10.5L12 8l2.5 2.5"/></svg>
+        </button>
+        <button type="button" id="btn-minimize" class="round-btn" title="Свернуть звонок в угол" aria-label="Свернуть звонок в угол">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg>
+        </button>
         <button type="button" id="btn-fullscreen" class="round-btn" title="На весь экран" aria-label="На весь экран">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
         </button>
@@ -578,11 +622,15 @@
 
   <!-- Экран группового звонка -->
   <div id="group-call" class="call-screen group-call" hidden>
+    <button type="button" id="btn-restore-group" class="round-btn mini-restore" title="Развернуть звонок" aria-label="Развернуть звонок" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+    </button>
     <div id="group-call-head" class="group-call-head">
       <div class="group-call-name" id="group-call-name"></div>
       <div class="group-call-status" id="group-call-status">Подключение…</div>
     </div>
     <div id="group-call-hint" class="call-hint" hidden></div>
+    <div id="group-screen-badge" class="screen-badge" hidden>🖥 Демонстрация экрана</div>
     <div id="group-grid" class="group-grid"></div>
     <div class="call-bar">
       <div class="call-controls">
@@ -594,6 +642,12 @@
         </button>
         <button type="button" id="btn-gspeaker" class="round-btn" title="Выключить звук звонка" aria-label="Звук звонка">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>
+        </button>
+        <button type="button" id="btn-gscreen" class="round-btn" title="Показать экран" aria-label="Показать экран">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M12 13V8"/><path d="M9.5 10.5L12 8l2.5 2.5"/></svg>
+        </button>
+        <button type="button" id="btn-gminimize" class="round-btn" title="Свернуть звонок в угол" aria-label="Свернуть звонок в угол">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg>
         </button>
         <button type="button" id="btn-gfullscreen" class="round-btn" title="На весь экран" aria-label="На весь экран">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>

@@ -1264,6 +1264,58 @@ async def handle_chat(ws, me, msg):
         await send_json(ws, {"type": "message", **rec, "tempId": msg.get("tempId")})
         return
 
+    if kind in ("message-edit", "message-delete"):
+        mid = str(msg.get("id") or "")
+        rec = None
+        for m in db["messages"]:
+            if isinstance(m, dict) and m.get("id") == mid and not m.get("system"):
+                rec = m
+                break
+        if rec is None:
+            await send_json(ws, {"type": "message_error", "error": "not_found", "id": mid})
+            return
+        if rec.get("from") != me:
+            await send_json(ws, {"type": "message_error", "error": "not_owner", "id": mid})
+            return
+        if kind == "message-edit":
+            raw_text = msg.get("text")
+            if not isinstance(raw_text, str):
+                await send_json(ws, {"type": "message_error", "error": "empty", "id": mid})
+                return
+            text = raw_text.strip()[:MAX_TEXT]
+            if not text and not rec.get("attachment"):
+                await send_json(ws, {"type": "message_error", "error": "empty", "id": mid})
+                return
+            rec["text"] = text
+            rec["edited"] = int(time.time() * 1000)
+            save_db()
+            payload = {"type": "message_edited", **rec}
+        else:
+            db["messages"].remove(rec)
+            save_db()
+            payload = {
+                "type": "message_deleted",
+                "id": rec["id"],
+                "from": rec.get("from"),
+                "to": rec.get("to"),
+                "groupId": rec.get("groupId"),
+            }
+        targets = set()
+        if rec.get("groupId"):
+            group = resolve_group(rec.get("groupId"))
+            if group is not None:
+                targets.update(group["members"])
+        else:
+            if rec.get("to"):
+                targets.add(rec["to"])
+            if rec.get("from"):
+                targets.add(rec["from"])
+        for name in targets:
+            tws = connections.get(name)
+            if tws is not None:
+                await send_json(tws, payload)
+        return
+
     if kind == "history":
         group = resolve_group(msg.get("groupId"))
         if group is not None:
@@ -1555,7 +1607,8 @@ async def handle_call(ws, me, msg):
             if target_ws is None:
                 await send_json(ws, {"type": "call-failed", "to": to, "callId": call_id, "reason": "offline"})
                 return
-            active_calls[call_id] = {"caller": me, "callee": to}
+            if call_id not in active_calls:
+                active_calls[call_id] = {"caller": me, "callee": to}
     elif kind in ("call-end", "call-decline", "call-busy") and not msg.get("groupId"):
         active_calls.pop(call_id, None)
     elif kind == "call-end" and msg.get("groupId"):
@@ -2137,7 +2190,7 @@ async def handle_message(ws, me, msg):
     if kind == "upload":
         await handle_upload(ws, me, msg)
         return
-    if kind in ("message", "history", "typing"):
+    if kind in ("message", "history", "typing", "message-edit", "message-delete"):
         await handle_chat(ws, me, msg)
     elif kind in ("group-create", "group-add", "group-leave"):
         await handle_group(ws, me, msg)

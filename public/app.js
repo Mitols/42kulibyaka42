@@ -46,6 +46,9 @@
     btnCall: $('btn-call'),
     btnVideo: $('btn-video'),
     messages: $('messages'),
+    msgMenu: $('msg-menu'),
+    editBar: $('edit-bar'),
+    editCancel: $('edit-cancel'),
     composer: $('composer'),
     input: $('input'),
     incoming: $('incoming'),
@@ -67,6 +70,13 @@
     btnSpeaker: $('btn-speaker'),
     btnFullscreen: $('btn-fullscreen'),
     btnHangup: $('btn-hangup'),
+    btnMinimize: $('btn-minimize'),
+    btnRestoreCall: $('btn-restore-call'),
+    btnRestoreGroup: $('btn-restore-group'),
+    btnScreen: $('btn-screen'),
+    btnGScreen: $('btn-gscreen'),
+    screenBadge: $('screen-badge'),
+    groupScreenBadge: $('group-screen-badge'),
     groupModal: $('group-modal'),
     groupForm: $('group-form'),
     groupName: $('group-name'),
@@ -92,6 +102,7 @@
     btnGSpeaker: $('btn-gspeaker'),
     btnGFullscreen: $('btn-gfullscreen'),
     btnGHangup: $('btn-ghangup'),
+    btnGMinimize: $('btn-gminimize'),
     btnSettings: $('btn-settings'),
     meRow: $('me-row'),
     peerOpenProfile: $('peer-open-profile'),
@@ -132,6 +143,13 @@
     fontSizeGrid: $('font-size-grid'),
     setSound: $('set-sound'),
     setBadgeTitle: $('set-badge-title'),
+    setRing: $('set-ring'),
+    volNotify: $('vol-notify'),
+    volNotifyVal: $('vol-notify-val'),
+    volCall: $('vol-call'),
+    volCallVal: $('vol-call-val'),
+    soundTestNotify: $('sound-test-notify'),
+    soundTestCall: $('sound-test-call'),
     pwOld: $('pw-old'),
     pwNew: $('pw-new'),
     pwNew2: $('pw-new2'),
@@ -207,6 +225,9 @@
   const LS_FONT = 'kulebaka_font';
   const LS_SOUND = 'kulebaka_sound';
   const LS_BADGE = 'kulebaka_badge_title';
+  const LS_VOL_NOTIFY = 'kulebaka_vol_notify';
+  const LS_VOL_CALL = 'kulebaka_vol_call';
+  const LS_RING = 'kulebaka_ring';
 
   const state = {
     ws: null,
@@ -241,6 +262,8 @@
     chessMinimized: false,
     chessWinPos: null,
     uploadBusy: false,
+    callMinimized: false,
+    editing: null,
     wheelSpinning: false,
     wheelRotation: 0,
     wheelEffectActive: false,
@@ -250,6 +273,9 @@
     fontSize: 'm',
     soundOn: true,
     badgeTitle: true,
+    notifyVolume: 1,
+    callVolume: 1,
+    ringOn: true,
     pendingAvatar: undefined,
     settingsSection: 'profile',
     profSavedTimer: null,
@@ -407,8 +433,13 @@
   }
   document.addEventListener('pointerdown', unlockAudio, { once: true });
 
-  function tone(freq, dur = 0.12, gainVal = 0.05, when = 0, type = 'sine') {
+  function tone(freq, dur = 0.12, gainVal = 0.05, when = 0, type = 'sine', channel) {
     try {
+      let volume = 1;
+      if (channel === 'notify') volume = state.notifyVolume;
+      else if (channel === 'call') volume = state.callVolume;
+      const gain = gainVal * volume;
+      if (gain <= 0.0003) return;
       const ctx = ensureAudio();
       if (!ctx) return;
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -418,7 +449,7 @@
       osc.type = type;
       osc.frequency.value = freq;
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(gainVal, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(gain, t0 + 0.015);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       osc.connect(g).connect(ctx.destination);
       osc.start(t0);
@@ -429,11 +460,12 @@
   let ringInt = null;
   function startRingtone() {
     stopRingtone();
+    if (!state.ringOn || state.callVolume <= 0) return;
     const play = () => {
-      tone(740, 0.16, 0.07, 0);
-      tone(920, 0.2, 0.07, 0.22);
-      tone(740, 0.16, 0.07, 0.9);
-      tone(920, 0.2, 0.07, 1.12);
+      tone(740, 0.16, 0.07, 0, 'sine', 'call');
+      tone(920, 0.2, 0.07, 0.22, 'sine', 'call');
+      tone(740, 0.16, 0.07, 0.9, 'sine', 'call');
+      tone(920, 0.2, 0.07, 1.12, 'sine', 'call');
     };
     play();
     ringInt = setInterval(play, 2600);
@@ -920,6 +952,8 @@
     state.chess = null;
     state.chessGames = new Map();
     if (state.wheelEffectActive) endWheelEffect();
+    state.editing = null;
+    closeMessageMenu();
     state.typing = null;
   }
 
@@ -1070,6 +1104,18 @@
       case 'message':
         onIncomingMessage(msg);
         break;
+      case 'message_edited':
+        onMessageEdited(msg);
+        break;
+      case 'message_deleted':
+        onMessageDeleted(msg);
+        break;
+      case 'message_error':
+        if (msg.error === 'empty') showToast('Текст сообщения пуст');
+        else if (msg.error === 'not_owner') showToast('Можно изменять или удалять только свои сообщения');
+        else showToast('Сообщение уже недоступно');
+        if (state.editing && msg.id && state.editing.id === msg.id) cancelEditMessage(true);
+        break;
       case 'typing':
         onTyping(userKey(msg.from), msg.from);
         break;
@@ -1092,6 +1138,8 @@
         if (msg.groupId) {
           const gc = state.groupCall;
           if (gc && gc.callId === msg.callId) handleGroupOffer(gc, msg);
+        } else if (msg.renegotiate && state.call && state.call.id === msg.callId) {
+          onCallRenegotiateOffer(msg);
         } else {
           onIncomingCall(msg);
         }
@@ -1635,6 +1683,8 @@
 
   function openChat(peer) {
     if (!isPeerAvailable(peer)) return;
+    closeMessageMenu();
+    if (state.editing) cancelEditMessage(false);
     if (els.emojiPanel && !els.emojiPanel.hidden) setEmojiPanel(false);
     state.peer = peer;
     const key = peerKey(peer);
@@ -1654,6 +1704,8 @@
   }
 
   function closeChat() {
+    closeMessageMenu();
+    if (state.editing) cancelEditMessage(false);
     state.peer = null;
     els.app.classList.remove('chat-open');
     els.chatView.hidden = true;
@@ -1743,6 +1795,7 @@
   }
 
   function renderMessages() {
+    closeMessageMenu();
     const box = els.messages;
     box.textContent = '';
     const peer = state.peer;
@@ -1780,7 +1833,12 @@
         continue;
       }
       const bubble = document.createElement('div');
-      bubble.className = 'msg ' + (m.from === state.me ? 'out' : 'in') + (m.pending ? ' pending' : '');
+      const mine = m.from === state.me;
+      let bubbleCls = 'msg ' + (mine ? 'out' : 'in') + (m.pending ? ' pending' : '');
+      if (mine && !m.pending && m.id) bubbleCls += ' editable';
+      if (state.editing && state.editing.id === m.id) bubbleCls += ' editing-msg';
+      bubble.className = bubbleCls;
+      if (m.id) bubble.dataset.msgId = m.id;
       if (peer && peer.type === 'group' && m.from !== state.me) {
         const author = document.createElement('div');
         author.className = 'msg-author';
@@ -1793,10 +1851,11 @@
       text.textContent = m.text || '';
       const meta = document.createElement('div');
       meta.className = 'msg-meta';
+      const editedMark = m.edited ? ' · изменено' : '';
       if (m.from === state.me) {
-        meta.textContent = fmtTime(m.ts) + (m.pending ? ' · отправляется' : ' · ✓');
+        meta.textContent = fmtTime(m.ts) + editedMark + (m.pending ? ' · отправляется' : ' · ✓');
       } else {
-        meta.textContent = fmtTime(m.ts);
+        meta.textContent = fmtTime(m.ts) + editedMark;
       }
       bubble.append(text);
       if (m.attachment) bubble.appendChild(buildAttachmentNode(m.attachment));
@@ -1807,6 +1866,150 @@
       box.appendChild(bubble);
     }
     box.scrollTop = box.scrollHeight;
+  }
+
+  function threadKeyForMsg(m) {
+    if (!m) return null;
+    if (m.groupId) return groupKey(m.groupId);
+    const other = m.from === state.me ? m.to : m.from;
+    return other ? userKey(other) : null;
+  }
+
+  function findMessageById(id) {
+    if (!id) return null;
+    for (const [key, list] of state.messages) {
+      const idx = list.findIndex((m) => m.id === id);
+      if (idx !== -1) return { msg: list[idx], key, idx };
+    }
+    return null;
+  }
+
+  function closeMessageMenu() {
+    if (els.msgMenu) els.msgMenu.hidden = true;
+  }
+
+  function openMessageMenu(bubble) {
+    if (!els.msgMenu) return;
+    closeMessageMenu();
+    const id = bubble.dataset.msgId;
+    const item = findMessageById(id);
+    if (!item || item.msg.pending) return;
+    const menu = els.msgMenu;
+    menu.textContent = '';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.innerHTML = '<span>✏️</span><span>Редактировать</span>';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMessageMenu();
+      startEditMessage(item.msg);
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'msg-menu-delete';
+    delBtn.innerHTML = '<span>🗑</span><span>Удалить</span>';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMessageMenu();
+      deleteMessage(item.msg);
+    });
+    menu.append(editBtn, delBtn);
+    menu.hidden = false;
+    const rect = bubble.getBoundingClientRect();
+    const mw = menu.offsetWidth || 190;
+    const mh = menu.offsetHeight || 96;
+    let left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - mw - 8));
+    let top = rect.bottom + 6;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, rect.top - mh - 6);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  function startEditMessage(m) {
+    if (!m || m.pending || m.from !== state.me) return;
+    const key = threadKeyForMsg(m);
+    if (!key) return;
+    state.editing = { id: m.id, key, hadAttachment: !!m.attachment };
+    els.input.value = m.text || '';
+    autosize();
+    setEmojiPanel(false);
+    if (els.editBar) els.editBar.hidden = false;
+    if (els.chatView) els.chatView.classList.add('editing');
+    els.input.placeholder = 'Новое сообщение…';
+    els.input.focus();
+    try { els.input.setSelectionRange(els.input.value.length, els.input.value.length); } catch (e) { /* ok */ }
+    renderMessages();
+  }
+
+  function cancelEditMessage(keepInput) {
+    if (!state.editing) return;
+    state.editing = null;
+    if (els.editBar) els.editBar.hidden = true;
+    if (els.chatView) els.chatView.classList.remove('editing');
+    if (!keepInput) {
+      els.input.value = '';
+      autosize();
+    }
+    if (state.peer) renderPeerHeader();
+    renderMessages();
+  }
+
+  function sendEditMessage() {
+    const ed = state.editing;
+    if (!ed) return;
+    const text = els.input.value.trim();
+    const item = findMessageById(ed.id);
+    const hasAtt = !!(item && item.msg.attachment);
+    if (!text && !hasAtt) { showToast('Текст сообщения пуст'); return; }
+    if (!wsSend({ type: 'message-edit', id: ed.id, text })) {
+      showToast('Нет соединения — сообщение не отправлено');
+      return;
+    }
+    state.editing = null;
+    if (els.editBar) els.editBar.hidden = true;
+    if (els.chatView) els.chatView.classList.remove('editing');
+    els.input.value = '';
+    autosize();
+    if (state.peer) renderPeerHeader();
+    renderMessages();
+  }
+
+  function deleteMessage(m) {
+    if (!m || m.pending || m.from !== state.me) return;
+    if (!window.confirm('Удалить это сообщение?')) return;
+    if (!wsSend({ type: 'message-delete', id: m.id })) {
+      showToast('Нет соединения с сервером');
+    }
+  }
+
+  function onMessageEdited(m) {
+    const key = threadKeyForMsg(m);
+    if (!key) return;
+    const list = getMsgs(key);
+    const idx = list.findIndex((x) => x.id === m.id);
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], text: m.text, edited: m.edited, attachment: m.attachment || list[idx].attachment };
+    }
+    if (state.editing && state.editing.id === m.id && m.from === state.me) {
+      state.editing = null;
+      if (els.editBar) els.editBar.hidden = true;
+      if (els.chatView) els.chatView.classList.remove('editing');
+      els.input.value = '';
+      autosize();
+      if (state.peer) renderPeerHeader();
+    }
+    if (state.peer && peerKey(state.peer) === key) renderMessages();
+  }
+
+  function onMessageDeleted(m) {
+    const key = threadKeyForMsg(m);
+    if (!key) return;
+    const list = getMsgs(key);
+    const idx = list.findIndex((x) => x.id === m.id);
+    if (idx !== -1) list.splice(idx, 1);
+    if (state.editing && state.editing.id === m.id) cancelEditMessage(true);
+    if (state.peer && peerKey(state.peer) === key) renderMessages();
+    renderUsers();
   }
 
   function fmtBytes(n) {
@@ -1902,7 +2105,7 @@
         markRead(key);
       } else {
         addUnread(key);
-        if (state.soundOn) tone(880, 0.09, 0.04);
+        if (state.soundOn) tone(880, 0.09, 0.04, 0, 'sine', 'notify');
       }
       if (state.peer && peerKey(state.peer) === key) renderMessages();
       renderUsers();
@@ -1950,6 +2153,7 @@
   }
 
   function sendMessage() {
+    if (state.editing) { sendEditMessage(); return; }
     const text = els.input.value.trim();
     if (!text || !state.peer) return;
     const peer = state.peer;
@@ -1980,6 +2184,11 @@
   function sendAttachmentMessage(attachment) {
     const peer = state.peer;
     if (!peer) return;
+    if (state.editing) {
+      state.editing = null;
+      if (els.editBar) els.editBar.hidden = true;
+      if (els.chatView) els.chatView.classList.remove('editing');
+    }
     const key = peerKey(peer);
     const text = els.input.value.trim();
     const tempId = 't' + uuid();
@@ -2083,6 +2292,24 @@
     if (els.btnEmoji && els.btnEmoji.contains(e.target)) return;
     setEmojiPanel(false);
   });
+
+  els.messages.addEventListener('click', (e) => {
+    if (e.target.closest && (e.target.closest('.msg-img') || e.target.closest('.msg-file') || e.target.closest('a'))) return;
+    const bubble = e.target.closest ? e.target.closest('.msg.editable') : null;
+    if (!bubble) return;
+    openMessageMenu(bubble);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!els.msgMenu || els.msgMenu.hidden) return;
+    if (els.msgMenu.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('.msg.editable')) return;
+    closeMessageMenu();
+  });
+  window.addEventListener('scroll', closeMessageMenu, true);
+  window.addEventListener('resize', closeMessageMenu);
+
+  if (els.editCancel) els.editCancel.addEventListener('click', () => cancelEditMessage(false));
 
   els.composer.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -2379,6 +2606,41 @@
     try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* уже остановлен */ }
   }
 
+  // ------------------------------------------------------------------ Свернуть звонок в угол
+
+  function setCallMinimized(on) {
+    state.callMinimized = !!on;
+    if (els.callScreen) els.callScreen.classList.toggle('minimized', state.callMinimized);
+    if (els.groupCall) els.groupCall.classList.toggle('minimized', state.callMinimized);
+    document.body.classList.toggle('call-mini', state.callMinimized);
+    if (els.btnRestoreCall) els.btnRestoreCall.hidden = !state.callMinimized;
+    if (els.btnRestoreGroup) els.btnRestoreGroup.hidden = !state.callMinimized;
+    if (state.callMinimized) closeMessageMenu();
+  }
+
+  if (els.btnMinimize) els.btnMinimize.addEventListener('click', (e) => { e.stopPropagation(); setCallMinimized(true); });
+  if (els.btnGMinimize) els.btnGMinimize.addEventListener('click', (e) => { e.stopPropagation(); setCallMinimized(true); });
+  if (els.btnRestoreCall) {
+    els.btnRestoreCall.addEventListener('click', (e) => { e.stopPropagation(); setCallMinimized(false); });
+  }
+  if (els.btnRestoreGroup) {
+    els.btnRestoreGroup.addEventListener('click', (e) => { e.stopPropagation(); setCallMinimized(false); });
+  }
+  if (els.callScreen) {
+    els.callScreen.addEventListener('click', (e) => {
+      if (!state.callMinimized) return;
+      if (e.target.closest && e.target.closest('button')) return;
+      setCallMinimized(false);
+    });
+  }
+  if (els.groupCall) {
+    els.groupCall.addEventListener('click', (e) => {
+      if (!state.callMinimized) return;
+      if (e.target.closest && e.target.closest('button')) return;
+      setCallMinimized(false);
+    });
+  }
+
   // ------------------------------------------------------------------ Личный звонок
 
   function setCallStatus(call) {
@@ -2416,17 +2678,20 @@
     };
 
     pc.ontrack = (e) => {
+      if (e.track.kind === 'video' && call.expectScreen) {
+        call.expectScreen = false;
+        call.remoteScreenStream = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+        call.remoteScreenActive = true;
+        setPersonalRemoteView(call);
+        return;
+      }
       let stream = e.streams && e.streams[0];
       if (!stream) {
         stream = call.remoteStream || new MediaStream();
         if (!stream.getTracks().includes(e.track)) stream.addTrack(e.track);
       }
       call.remoteStream = stream;
-      els.remoteVideo.srcObject = stream;
-      if (call.media === 'video' && e.track.kind === 'video') {
-        els.remoteVideo.classList.remove('audio-only');
-        els.remotePlaceholder.hidden = true;
-      }
+      setPersonalRemoteView(call);
       els.remoteVideo.muted = state.speakerOff;
       els.remoteVideo.play().catch(() => {});
     };
@@ -2457,9 +2722,172 @@
     return pc;
   }
 
+  function setPersonalRemoteView(call) {
+    if (!call) return;
+    const screen = call.remoteScreenActive && call.remoteScreenStream ? call.remoteScreenStream : null;
+    if (screen) {
+      const merged = new MediaStream();
+      for (const t of screen.getVideoTracks()) merged.addTrack(t);
+      if (call.remoteStream) for (const t of call.remoteStream.getAudioTracks()) merged.addTrack(t);
+      els.remoteVideo.srcObject = merged;
+      els.remoteVideo.classList.remove('audio-only');
+      els.remotePlaceholder.hidden = true;
+    } else {
+      if (call.remoteStream) {
+        if (els.remoteVideo.srcObject !== call.remoteStream) els.remoteVideo.srcObject = call.remoteStream;
+        if (call.remoteStream.getVideoTracks().length > 0) {
+          els.remoteVideo.classList.remove('audio-only');
+          els.remotePlaceholder.hidden = true;
+        } else {
+          els.remoteVideo.classList.add('audio-only');
+          els.remotePlaceholder.hidden = false;
+        }
+      } else if (els.remoteVideo.srcObject) {
+        els.remoteVideo.srcObject = null;
+        els.remoteVideo.classList.add('audio-only');
+        els.remotePlaceholder.hidden = false;
+      }
+    }
+    if (els.screenBadge) els.screenBadge.hidden = !screen;
+    els.remoteVideo.muted = state.speakerOff;
+    els.remoteVideo.play().catch(() => {});
+  }
+
+  function updateScreenButtons() {
+    const pSharing = !!(state.call && state.call.sharing);
+    const gSharing = !!(state.groupCall && state.groupCall.sharing);
+    if (els.btnScreen) {
+      els.btnScreen.classList.toggle('sharing', pSharing);
+      els.btnScreen.title = pSharing ? 'Остановить демонстрацию экрана' : 'Показать экран';
+      els.btnScreen.setAttribute('aria-label', pSharing ? 'Остановить демонстрацию экрана' : 'Показать экран');
+    }
+    if (els.btnGScreen) {
+      els.btnGScreen.classList.toggle('sharing', gSharing);
+      els.btnGScreen.title = gSharing ? 'Остановить демонстрацию экрана' : 'Показать экран';
+      els.btnGScreen.setAttribute('aria-label', gSharing ? 'Остановить демонстрацию экрана' : 'Показать экран');
+    }
+  }
+
+  async function toggleScreenShare() {
+    const call = state.call;
+    if (!call || !call.pc) return;
+    if (call.sharing) { stopScreenShare(call); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      showToast('Захват экрана не поддерживается этим браузером', 3200);
+      return;
+    }
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    } catch (e) {
+      if (e && e.name === 'NotAllowedError') return;
+      showToast('Не удалось начать демонстрацию экрана', 3200);
+      return;
+    }
+    if (state.call !== call) { stopStream(stream); return; }
+    const track = stream.getVideoTracks()[0];
+    if (!track) { stopStream(stream); showToast('Не удалось захватить экран', 3000); return; }
+    call.screenStream = stream;
+    call.screenTrack = track;
+    call.sharing = true;
+    track.addEventListener('ended', () => { if (state.call === call && call.sharing) stopScreenShare(call); });
+    try {
+      call.screenSender = call.pc.addTrack(track, stream);
+    } catch (e) {
+      stopScreenShare(call);
+      showToast('Не удалось отправить демонстрацию экрана', 3000);
+      return;
+    }
+    // локальное превью показывает экран
+    els.localVideo.hidden = false;
+    els.localVideo.classList.remove('cam-off');
+    els.localVideo.srcObject = stream;
+    els.localVideo.muted = true;
+    els.localVideo.play().catch(() => {});
+    renegotiatePersonal(call, true);
+    updateScreenButtons();
+    showToast('Демонстрация экрана началась');
+  }
+
+  function restorePersonalLocalVideo(call) {
+    const hasLocalVideo = !!(call.localStream && call.hasVideo && !call.camOff);
+    els.localVideo.srcObject = hasLocalVideo ? call.localStream : null;
+    els.localVideo.hidden = call.media !== 'video' || !hasLocalVideo;
+    if (hasLocalVideo) els.localVideo.play().catch(() => {});
+  }
+
+  function stopScreenShare(call) {
+    if (!call || !call.sharing) return;
+    call.sharing = false;
+    const sender = call.screenSender;
+    const stream = call.screenStream;
+    const track = call.screenTrack;
+    call.screenSender = null;
+    call.screenStream = null;
+    call.screenTrack = null;
+    if (sender) { try { call.pc.removeTrack(sender); } catch (e) { /* ok */ } }
+    try { if (track) track.stop(); } catch (e) { /* ok */ }
+    try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ok */ }
+    restorePersonalLocalVideo(call);
+    renegotiatePersonal(call, false);
+    updateScreenButtons();
+    showToast('Демонстрация экрана остановлена');
+  }
+
+  async function renegotiatePersonal(call, screenFlag) {
+    const pc = call && call.pc;
+    if (!pc) return;
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    if (pc.signalingState !== 'stable') { call.renegotiatePending = true; return; }
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      wsSend({
+        type: 'call-offer',
+        to: call.peer,
+        callId: call.id,
+        media: call.media,
+        renegotiate: true,
+        screen: !!screenFlag,
+        sdp: pc.localDescription,
+      });
+    } catch (e) { /* ok */ }
+  }
+
+  async function onCallRenegotiateOffer(msg) {
+    const call = state.call;
+    if (!call || call.id !== msg.callId) return;
+    try {
+      call.expectScreen = msg.screen === true;
+      await call.pc.setRemoteDescription(msg.sdp);
+      flushIce(call);
+      if (msg.screen === false) {
+        call.remoteScreenActive = false;
+        call.remoteScreenStream = null;
+        setPersonalRemoteView(call);
+      }
+      const answer = await call.pc.createAnswer();
+      await call.pc.setLocalDescription(answer);
+      wsSend({
+        type: 'call-answer',
+        to: msg.from,
+        callId: call.id,
+        renegotiate: true,
+        sdp: call.pc.localDescription,
+      });
+      if (call.renegotiatePending && call.pc.signalingState === 'stable') {
+        call.renegotiatePending = false;
+        renegotiatePersonal(call, call.sharing);
+      }
+    } catch (e) { /* ok */ }
+  }
+
   function showCallScreen(call) {
+    if (state.callMinimized) setCallMinimized(false);
     els.callScreen.hidden = false;
     document.body.classList.add('in-call');
+    if (els.screenBadge) els.screenBadge.hidden = !call.remoteScreenActive;
+    updateScreenButtons();
     paintAvatar(els.callAvatar, call.peer);
     els.callPeerName.textContent = call.peer;
     els.remoteVideo.srcObject = null;
@@ -2488,6 +2916,16 @@
     clearTimeout(call.timeout);
     clearTimeout(call.connectTimeout);
     clearInterval(call.timerInt);
+    if (call.screenStream) stopStream(call.screenStream);
+    call.screenStream = null;
+    call.screenTrack = null;
+    call.screenSender = null;
+    call.sharing = false;
+    call.remoteScreenStream = null;
+    call.remoteScreenActive = false;
+    call.expectScreen = false;
+    if (els.screenBadge) els.screenBadge.hidden = true;
+    updateScreenButtons();
     if (call.pc) {
       try {
         call.pc.onicecandidate = null;
@@ -2501,6 +2939,7 @@
     els.localVideo.srcObject = null;
     els.callScreen.hidden = true;
     els.callHint.hidden = true;
+    if (state.callMinimized) setCallMinimized(false);
     document.body.classList.remove('in-call');
   }
 
@@ -2570,6 +3009,14 @@
       timeout: null,
       muted: false,
       camOff: false,
+      sharing: false,
+      screenStream: null,
+      screenTrack: null,
+      screenSender: null,
+      remoteScreenStream: null,
+      remoteScreenActive: false,
+      expectScreen: false,
+      renegotiatePending: false,
     };
     state.call = call;
 
@@ -2681,6 +3128,14 @@
       timeout: null,
       muted: false,
       camOff: false,
+      sharing: false,
+      screenStream: null,
+      screenTrack: null,
+      screenSender: null,
+      remoteScreenStream: null,
+      remoteScreenActive: false,
+      expectScreen: false,
+      renegotiatePending: false,
     };
     state.call = call;
 
@@ -2708,7 +3163,20 @@
 
   async function onCallAnswer(msg) {
     const call = state.call;
-    if (!call || call.id !== msg.callId || call.direction !== 'out') return;
+    if (!call || call.id !== msg.callId) return;
+    if (msg.renegotiate) {
+      if (call.pc.signalingState !== 'have-local-offer') return;
+      try {
+        await call.pc.setRemoteDescription(msg.sdp);
+        flushIce(call);
+        if (call.renegotiatePending && call.pc.signalingState === 'stable') {
+          call.renegotiatePending = false;
+          renegotiatePersonal(call, call.sharing);
+        }
+      } catch (e) { /* ok */ }
+      return;
+    }
+    if (call.direction !== 'out') return;
     clearTimeout(call.timeout);
     call.status = 'connecting';
     try {
@@ -2802,6 +3270,7 @@
 
   els.btnMute.addEventListener('click', toggleMute);
   els.btnCam.addEventListener('click', toggleCam);
+  if (els.btnScreen) els.btnScreen.addEventListener('click', toggleScreenShare);
   els.btnSpeaker.addEventListener('click', toggleSpeaker);
   els.btnFullscreen.addEventListener('click', () => toggleFullscreen(els.callScreen));
 
@@ -2879,6 +3348,7 @@
       els.groupGrid.appendChild(el);
     }
     updateGroupCallStatus(gc);
+    updateGroupScreenBadge(gc);
   }
 
   function buildGroupTile(user) {
@@ -2971,8 +3441,11 @@
   }
 
   function showGroupCallScreen(gc) {
+    if (state.callMinimized) setCallMinimized(false);
     els.groupCall.hidden = false;
     document.body.classList.add('in-call');
+    if (els.groupScreenBadge) els.groupScreenBadge.hidden = true;
+    updateScreenButtons();
     els.groupCallName.textContent = gc.groupName;
     els.btnGMute.classList.toggle('off', gc.muted);
     els.btnGCam.hidden = gc.media !== 'video';
@@ -2995,11 +3468,18 @@
     gc.peers.clear();
     gc.tiles.clear();
     gc.order = [];
+    if (gc.screenStream) stopStream(gc.screenStream);
+    gc.screenStream = null;
+    gc.screenTrack = null;
+    gc.sharing = false;
     stopStream(gc.localStream);
     gc.localStream = null;
     els.groupGrid.textContent = '';
     els.groupCall.hidden = true;
     els.groupCallHint.hidden = true;
+    if (els.groupScreenBadge) els.groupScreenBadge.hidden = true;
+    updateScreenButtons();
+    if (state.callMinimized) setCallMinimized(false);
     document.body.classList.remove('in-call');
   }
 
@@ -3039,6 +3519,10 @@
       pc,
       pendingIce: [],
       remoteStream: null,
+      screenSender: null,
+      expectScreen: false,
+      screenActive: false,
+      screenStream: null,
       audioEl: document.createElement('audio'),
       streamEl: document.createElement('video'),
     };
@@ -3056,6 +3540,19 @@
     };
 
     pc.ontrack = (e) => {
+      if (e.track.kind === 'video' && ps.expectScreen) {
+        ps.expectScreen = false;
+        ps.screenStream = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+        ps.screenActive = true;
+        const stile = gc.tiles.get(peer);
+        if (stile) {
+          stile.stream = ps.screenStream;
+          stile.video = true;
+          stile.screen = true;
+        }
+        renderGroupGrid(gc);
+        return;
+      }
       let stream = e.streams && e.streams[0];
       if (!stream) {
         stream = ps.remoteStream || new MediaStream();
@@ -3067,9 +3564,10 @@
       ps.audioEl.play().catch(() => {});
       const tile = gc.tiles.get(peer);
       if (tile) {
-        tile.stream = stream;
-        tile.video = stream.getVideoTracks().length > 0;
+        tile.stream = (ps.screenActive && ps.screenStream) ? ps.screenStream : stream;
+        tile.video = stream.getVideoTracks().length > 0 || !!(ps.screenActive && ps.screenStream);
         tile.audio = stream.getAudioTracks().length > 0;
+        tile.screen = !!ps.screenActive;
       }
       ps.streamEl.play().catch(() => {});
       renderGroupGrid(gc);
@@ -3106,9 +3604,16 @@
     return ps;
   }
 
+  function attachGroupOfferMedia(ps, gc) {
+    attachLocalMedia(ps.pc, gc.localStream, gc.media);
+    if (gc.sharing && gc.screenTrack) {
+      try { ps.screenSender = ps.pc.addTrack(gc.screenTrack, gc.screenStream); } catch (e) { ps.screenSender = null; }
+    }
+  }
+
   async function createOfferTo(gc, peer) {
     const ps = makeGroupPC(gc, peer);
-    attachLocalMedia(ps.pc, gc.localStream, gc.media);
+    attachGroupOfferMedia(ps, gc);
     try {
       const offer = await ps.pc.createOffer();
       await ps.pc.setLocalDescription(offer);
@@ -3120,6 +3625,7 @@
         groupId: gc.groupId,
         media: gc.media,
         asInitiator: true,
+        screen: !!(gc.sharing && gc.screenTrack),
         sdp: ps.pc.localDescription,
       });
     } catch (e) { /* соединение не удалось; плитка останется в статусе подключения */ }
@@ -3158,6 +3664,9 @@
       pendingOffers: [],
       muted: false,
       camOff: false,
+      sharing: false,
+      screenStream: null,
+      screenTrack: null,
       startedAt: Date.now(),
       status: 'active',
       timerInt: null,
@@ -3234,6 +3743,9 @@
       pendingOffers: [],
       muted: false,
       camOff: false,
+      sharing: false,
+      screenStream: null,
+      screenTrack: null,
       startedAt: Date.now(),
       status: 'active',
       timerInt: null,
@@ -3319,7 +3831,38 @@
     if (!gc || gc.callId !== msg.callId || msg.from === state.me) return;
     const peer = msg.from;
     if (gc.peers.has(peer)) {
-      // Уже есть соединение (например, мы сами инициировали) — игнорируем дубликат
+      // Пересогласование (демонстрация экрана) на уже установленном соединении
+      if (!msg.renegotiate) return; // дубликат начального предложения — игнорируем
+      const ep = gc.peers.get(peer);
+      (async () => {
+        try {
+          ep.expectScreen = msg.screen === true;
+          await ep.pc.setRemoteDescription(msg.sdp);
+          flushGroupIce(ep);
+          if (msg.screen === false) {
+            ep.screenActive = false;
+            ep.screenStream = null;
+            const tile = gc.tiles.get(peer);
+            if (tile) {
+              tile.stream = ep.remoteStream;
+              tile.video = !!(ep.remoteStream && ep.remoteStream.getVideoTracks().length > 0);
+              tile.screen = false;
+            }
+            renderGroupGrid(gc);
+          }
+          const answer = await ep.pc.createAnswer();
+          await ep.pc.setLocalDescription(answer);
+          wsSend({
+            type: 'call-answer',
+            to: peer,
+            callId: gc.callId,
+            groupId: gc.groupId,
+            renegotiate: true,
+            screen: msg.screen === true,
+            sdp: ep.pc.localDescription,
+          });
+        } catch (e) { /* ok */ }
+      })();
       return;
     }
     if (!gc.pendingJoin.includes(peer)) gc.pendingJoin.push(peer);
@@ -3329,6 +3872,7 @@
     }
     (async () => {
       const ps = makeGroupPC(gc, peer);
+      ps.expectScreen = msg.screen === true;
       attachLocalMedia(ps.pc, gc.localStream, gc.media);
       try {
         await ps.pc.setRemoteDescription(msg.sdp);
@@ -3344,6 +3888,10 @@
           asInitiator: false,
           sdp: ps.pc.localDescription,
         });
+        if (gc.sharing && gc.screenTrack && ps.pc.signalingState === 'stable') {
+          try { if (!ps.screenSender) ps.screenSender = ps.pc.addTrack(gc.screenTrack, gc.screenStream); } catch (e) { ps.screenSender = null; }
+          renegotiateGroupPeer(gc, ps, true);
+        }
       } catch (e) { /* соединение не удалось */ }
     })();
     renderGroupGrid(gc);
@@ -3377,6 +3925,102 @@
     } else {
       ps.pc.addIceCandidate(cand).catch(() => {});
     }
+  }
+
+  async function renegotiateGroupPeer(gc, ps, screenFlag) {
+    if (!ps || !ps.pc) return;
+    const pc = ps.pc;
+    if (pc.signalingState !== 'stable') { ps.renegotiatePending = screenFlag; return; }
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      wsSend({
+        type: 'call-offer',
+        to: ps.peer,
+        callId: gc.callId,
+        groupId: gc.groupId,
+        media: gc.media,
+        asInitiator: true,
+        renegotiate: true,
+        screen: !!screenFlag,
+        sdp: pc.localDescription,
+      });
+    } catch (e) { /* ok */ }
+  }
+
+  function updateGroupScreenBadge(gc) {
+    if (!els.groupScreenBadge) return;
+    let any = false;
+    if (gc) for (const ps of gc.peers.values()) if (ps.screenActive) { any = true; break; }
+    els.groupScreenBadge.hidden = !any;
+  }
+
+  async function toggleGroupScreenShare() {
+    const gc = state.groupCall;
+    if (!gc) return;
+    if (gc.sharing) { stopGroupScreenShare(gc); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      showToast('Захват экрана не поддерживается этим браузером', 3200);
+      return;
+    }
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    } catch (e) {
+      if (e && e.name === 'NotAllowedError') return;
+      showToast('Не удалось начать демонстрацию экрана', 3200);
+      return;
+    }
+    if (state.groupCall !== gc) { stopStream(stream); return; }
+    const track = stream.getVideoTracks()[0];
+    if (!track) { stopStream(stream); showToast('Не удалось захватить экран', 3000); return; }
+    gc.screenStream = stream;
+    gc.screenTrack = track;
+    gc.sharing = true;
+    track.addEventListener('ended', () => { if (state.groupCall === gc && gc.sharing) stopGroupScreenShare(gc); });
+    for (const ps of gc.peers.values()) {
+      try { ps.screenSender = ps.pc.addTrack(track, stream); } catch (e) { ps.screenSender = null; }
+    }
+    const mine = gc.tiles.get(state.me);
+    if (mine) {
+      mine.stream = stream;
+      mine.video = true;
+      mine.audio = gc.hasAudio && !gc.muted;
+      mine.screen = true;
+    }
+    renderGroupGrid(gc);
+    for (const ps of gc.peers.values()) {
+      renegotiateGroupPeer(gc, ps, true);
+    }
+    updateScreenButtons();
+    showToast('Демонстрация экрана началась');
+  }
+
+  function stopGroupScreenShare(gc) {
+    if (!gc || !gc.sharing) return;
+    gc.sharing = false;
+    const stream = gc.screenStream;
+    const track = gc.screenTrack;
+    gc.screenStream = null;
+    gc.screenTrack = null;
+    for (const ps of gc.peers.values()) {
+      const sender = ps.screenSender;
+      ps.screenSender = null;
+      if (sender) { try { ps.pc.removeTrack(sender); } catch (e) { /* ok */ } }
+      renegotiateGroupPeer(gc, ps, false);
+    }
+    try { if (track) track.stop(); } catch (e) { /* ok */ }
+    try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ok */ }
+    const mine = gc.tiles.get(state.me);
+    if (mine) {
+      mine.stream = gc.localStream;
+      mine.video = gc.media === 'video' && gc.hasVideo && !gc.camOff;
+      mine.audio = gc.hasAudio && !gc.muted;
+      mine.screen = false;
+    }
+    renderGroupGrid(gc);
+    updateScreenButtons();
+    showToast('Демонстрация экрана остановлена');
   }
 
   function toggleGroupMute() {
@@ -3413,6 +4057,7 @@
 
   els.btnGMute.addEventListener('click', toggleGroupMute);
   els.btnGCam.addEventListener('click', toggleGroupCam);
+  if (els.btnGScreen) els.btnGScreen.addEventListener('click', toggleGroupScreenShare);
   els.btnGSpeaker.addEventListener('click', toggleSpeaker);
   els.btnGFullscreen.addEventListener('click', () => toggleFullscreen(els.groupCall));
   els.btnGHangup.addEventListener('click', () => groupLeaveCall(true));
@@ -3517,6 +4162,51 @@
     if (els.setSound) els.setSound.checked = !!state.soundOn;
     if (els.setBadgeTitle) els.setBadgeTitle.checked = !!state.badgeTitle;
   }
+
+  function syncSoundControls() {
+    const nv = Math.round((Number(state.notifyVolume) || 0) * 100);
+    const cv = Math.round((Number(state.callVolume) || 0) * 100);
+    if (els.volNotify) els.volNotify.value = String(nv);
+    if (els.volNotifyVal) els.volNotifyVal.textContent = nv + '%';
+    if (els.volCall) els.volCall.value = String(cv);
+    if (els.volCallVal) els.volCallVal.textContent = cv + '%';
+    if (els.setRing) els.setRing.checked = !!state.ringOn;
+  }
+
+  function playTestNotify() {
+    tone(880, 0.12, 0.07, 0, 'sine', 'notify');
+    tone(1180, 0.14, 0.07, 0.15, 'sine', 'notify');
+  }
+
+  function playTestRing() {
+    tone(740, 0.16, 0.07, 0, 'sine', 'call');
+    tone(920, 0.2, 0.07, 0.22, 'sine', 'call');
+  }
+
+  if (els.volNotify) {
+    els.volNotify.addEventListener('input', () => {
+      state.notifyVolume = Math.min(1, Math.max(0, Number(els.volNotify.value) / 100));
+      if (els.volNotifyVal) els.volNotifyVal.textContent = els.volNotify.value + '%';
+      try { localStorage.setItem(LS_VOL_NOTIFY, String(state.notifyVolume)); } catch (e) { /* ok */ }
+    });
+  }
+  if (els.volCall) {
+    els.volCall.addEventListener('input', () => {
+      state.callVolume = Math.min(1, Math.max(0, Number(els.volCall.value) / 100));
+      if (els.volCallVal) els.volCallVal.textContent = els.volCall.value + '%';
+      try { localStorage.setItem(LS_VOL_CALL, String(state.callVolume)); } catch (e) { /* ok */ }
+    });
+    els.volCall.addEventListener('change', () => { playTestRing(); });
+  }
+  if (els.setRing) {
+    els.setRing.addEventListener('change', () => {
+      state.ringOn = !!els.setRing.checked;
+      try { localStorage.setItem(LS_RING, state.ringOn ? '1' : '0'); } catch (e) { /* ok */ }
+      if (!state.ringOn) stopRingtone();
+    });
+  }
+  if (els.soundTestNotify) els.soundTestNotify.addEventListener('click', playTestNotify);
+  if (els.soundTestCall) els.soundTestCall.addEventListener('click', playTestRing);
 
   if (els.fontSizeGrid) {
     els.fontSizeGrid.querySelectorAll('button').forEach((b) => {
@@ -3720,7 +4410,7 @@
   }
 
   function setSettingsSection(section) {
-    const sec = ['profile', 'appearance', 'notifications', 'security', 'calls', 'chess', 'wheel', 'about'].includes(section) ? section : 'profile';
+    const sec = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'about'].includes(section) ? section : 'profile';
     state.settingsSection = sec;
     els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
     els.settingsPanes.forEach((p) => { p.hidden = p.dataset.pane !== sec; });
@@ -3729,6 +4419,7 @@
     if (sec === 'appearance') applyFontSize(state.fontSize);
     if (sec === 'chess') renderChessPane();
     if (sec === 'wheel') { drawWheel(); renderWheelLegend(); }
+    if (sec === 'sound') syncSoundControls();
   }
 
   function openSettings(section) {
@@ -5499,6 +6190,8 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (els.msgMenu && !els.msgMenu.hidden) { closeMessageMenu(); return; }
+    if (state.editing) { cancelEditMessage(false); return; }
     if (state.wheelEffectActive) return;
 
     if (els.imgViewer && !els.imgViewer.hidden) { closeImageViewer(); return; }
@@ -5513,6 +6206,11 @@
   try {
     state.soundOn = localStorage.getItem(LS_SOUND) !== '0';
     state.badgeTitle = localStorage.getItem(LS_BADGE) !== '0';
+    const nv = parseFloat(localStorage.getItem(LS_VOL_NOTIFY));
+    const cv = parseFloat(localStorage.getItem(LS_VOL_CALL));
+    state.notifyVolume = Number.isFinite(nv) ? Math.min(1, Math.max(0, nv)) : 1;
+    state.callVolume = Number.isFinite(cv) ? Math.min(1, Math.max(0, cv)) : 1;
+    state.ringOn = localStorage.getItem(LS_RING) !== '0';
     applyFontSize(localStorage.getItem(LS_FONT) || 'm');
     applyTheme(localStorage.getItem(LS_THEME) || 'dark', localStorage.getItem(LS_ACCENT) || 'blue');
   } catch (e) {
@@ -5520,6 +6218,7 @@
     applyFontSize('m');
   }
   syncNotificationControls();
+  syncSoundControls();
   setInterval(() => {
     if (!state.me) return;
     renderUsers();

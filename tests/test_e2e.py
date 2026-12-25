@@ -246,6 +246,37 @@ def main():
         expect(a.page.locator(".msg.out .msg-text")).to_have_text("Привет, Борис!")
         log("личный чат работает")
 
+        # --- редактирование и удаление своих сообщений ---
+        a.page.locator(".msg.out").first.click()
+        expect(a.page.locator("#msg-menu")).to_be_visible()
+        a.page.locator("#msg-menu button", has_text="Редактировать").click()
+        expect(a.page.locator("#edit-bar")).to_be_visible()
+        a.page.fill("#input", "Привет, Борис! (изменено)")
+        a.page.press("#input", "Enter")
+        expect(a.page.locator(".msg.out .msg-text")).to_have_text("Привет, Борис! (изменено)", timeout=5000)
+        expect(b.page.locator(".msg.in .msg-text")).to_have_text("Привет, Борис! (изменено)", timeout=5000)
+        expect(b.page.locator(".msg.in .msg-meta")).to_contain_text("изменено", timeout=5000)
+        a.page.locator(".msg.out .msg-text").first.click()
+        expect(a.page.locator("#msg-menu")).to_be_visible()
+        a.page.locator("#msg-menu button", has_text="Удалить").click()
+        expect(a.page.locator(".msg.out")).to_have_count(0, timeout=5000)
+        expect(b.page.locator(".msg.in .msg-text")).to_have_count(0, timeout=5000)
+        log("редактирование и удаление своих сообщений работает")
+
+        # --- настройки звука ---
+        a.page.click("#btn-settings")
+        a.page.click('.settings-tab[data-section="sound"]')
+        expect(a.page.locator("#vol-notify")).to_be_visible()
+        a.page.evaluate("""() => { const el = document.getElementById('vol-notify'); el.value = '40'; el.dispatchEvent(new Event('input', {bubbles: true})); }""")
+        val = a.page.evaluate("() => localStorage.getItem('kulebaka_vol_notify')")
+        assert val == "0.4", val
+        a.page.click("#sound-test-notify")
+        expect(a.page.locator("#sound-test-notify")).to_be_visible()
+        a.page.evaluate("""() => { const el = document.getElementById('vol-notify'); el.value = '100'; el.dispatchEvent(new Event('input', {bubbles: true})); }""")
+        a.page.click("#settings-close")
+        expect(a.page.locator("#settings-modal")).to_be_hidden()
+        log("настройки звука сохраняются")
+
         # Алина и Лена — друзья (нужно для добавления Лены в группу)
         a.add_friend_request(n_l)
         listener.accept_friend_request(n_a)
@@ -425,6 +456,14 @@ def main():
         assert st_a["audio"] >= 1 and st_b["audio"] >= 1, (st_a, st_b)
         assert a.page.locator("#remote-video").get_attribute("class").find("audio-only") >= 0
         call_buttons_visible(a.page)
+        # сворачивание звонка в маленький квадратик и разворачивание
+        a.page.click("#btn-minimize")
+        expect(a.page.locator("#call-screen.minimized")).to_be_visible(timeout=3000)
+        mini_box = a.page.locator("#call-screen").bounding_box()
+        assert mini_box and mini_box["width"] <= 170 and mini_box["height"] <= 170, mini_box
+        a.page.click("#btn-restore-call")
+        expect(a.page.locator("#call-screen.minimized")).to_have_count(0, timeout=3000)
+        log("звонок сворачивается в квадратик и разворачивается обратно")
         b.page.click("#btn-hangup")
         expect(a.page.locator("#call-screen")).to_be_hidden(timeout=5000)
         expect(b.page.locator("#call-screen")).to_be_hidden(timeout=5000)
