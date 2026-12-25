@@ -181,6 +181,29 @@
     </main>
   </section>
 
+  <!-- Эффекты 42колеса -->
+  <div id="wheel-fx" class="wheel-fx" hidden>
+    <div id="wheel-fx-spiders" class="wheel-fx-spiders"></div>
+    <div id="wheel-fx-elephant" class="wheel-fx-elephant" hidden>
+      <img src="media/wheel/elephant.png" alt="" draggable="false">
+    </div>
+    <video id="wheel-fx-video" class="wheel-fx-video" playsinline hidden></video>
+    <div id="wheel-fx-medusa" class="wheel-fx-medusa" hidden>
+      <div class="medusa-glow"></div>
+      <div class="medusa-title">ТУСА<br>МЕДУЗА</div>
+      <div class="medusa-sub">🪼 танцуй, пока играет музыка 🎶</div>
+      <div class="medusa-notes" aria-hidden="true"><span>🎶</span><span>🪼</span><span>💃</span><span>🎵</span><span>🕺</span><span>🎶</span></div>
+    </div>
+    <div id="wheel-fx-closed" class="wheel-fx-closed" hidden>
+      <div class="closed-skull">💀</div>
+      <div class="closed-title">Мессенджер закрыт</div>
+      <div class="closed-sub">42колесо решило, что на сегодня хватит</div>
+      <button type="button" id="wheel-fx-reopen" class="btn primary">Открыть снова</button>
+    </div>
+    <button type="button" id="wheel-fx-sound" class="wheel-fx-sound" hidden>🔊 Нажмите, чтобы включить звук</button>
+    <button type="button" id="wheel-fx-close" class="wheel-fx-close" hidden>✕ Закрыть</button>
+  </div>
+
   <!-- Просмотр фото -->
   <div id="img-viewer" class="img-viewer" hidden>
     <button type="button" id="img-viewer-close" class="img-viewer-close" title="Закрыть" aria-label="Закрыть фото">
@@ -294,6 +317,10 @@
         <button type="button" class="settings-tab" data-section="chess">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
           <span>Шахматы</span>
+        </button>
+        <button type="button" class="settings-tab" data-section="wheel">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.4"/><path d="M12 3v6.6"/><path d="M20.4 16.5l-5.7-3.3"/><path d="M3.6 16.5l5.7-3.3"/></svg>
+          <span>42колесо</span>
         </button>
         <button type="button" class="settings-tab" data-section="about">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
@@ -422,6 +449,20 @@
           <div id="chess-invites" class="chess-list"></div>
           <div class="settings-label">Мои партии</div>
           <div id="chess-games" class="chess-list"></div>
+        </div>
+        <div class="settings-pane" data-pane="wheel" hidden>
+          <h2 class="pane-title">42колесо</h2>
+          <p class="settings-text">Нажмите «КРУТИТЬ» в центре колеса — и узнайте, какой сюрприз выпадет. Шансы указаны прямо на секторах.</p>
+          <div class="wheel-stage" id="wheel-stage">
+            <div class="wheel-pointer" aria-hidden="true"></div>
+            <div class="wheel-disc" id="wheel-disc">
+              <canvas id="wheel-canvas" width="640" height="640" aria-label="Колесо 42колесо"></canvas>
+            </div>
+            <button type="button" id="wheel-spin" class="wheel-spin-btn" title="Крутить колесо">КРУТИТЬ</button>
+          </div>
+          <div class="wheel-result" id="wheel-result" hidden></div>
+          <div class="settings-label">Что выпадает</div>
+          <div class="wheel-legend" id="wheel-legend"></div>
         </div>
         <div class="settings-pane" data-pane="about" hidden>
           <h2 class="pane-title">О приложении</h2>

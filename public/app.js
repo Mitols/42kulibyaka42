@@ -182,6 +182,20 @@
     imgViewerImg: $('img-viewer-img'),
     imgViewerClose: $('img-viewer-close'),
     imgViewerOpen: $('img-viewer-open'),
+    wheelDisc: $('wheel-disc'),
+    wheelCanvas: $('wheel-canvas'),
+    wheelSpin: $('wheel-spin'),
+    wheelResult: $('wheel-result'),
+    wheelLegend: $('wheel-legend'),
+    wheelFx: $('wheel-fx'),
+    wheelFxSpiders: $('wheel-fx-spiders'),
+    wheelFxElephant: $('wheel-fx-elephant'),
+    wheelFxVideo: $('wheel-fx-video'),
+    wheelFxMedusa: $('wheel-fx-medusa'),
+    wheelFxClosed: $('wheel-fx-closed'),
+    wheelFxSound: $('wheel-fx-sound'),
+    wheelFxClose: $('wheel-fx-close'),
+    wheelFxReopen: $('wheel-fx-reopen'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -223,6 +237,10 @@
     chessMinimized: false,
     chessWinPos: null,
     uploadBusy: false,
+    wheelSpinning: false,
+    wheelRotation: 0,
+    wheelEffectActive: false,
+    wheelSpinTimer: null,
     theme: 'dark',
     accent: 'blue',
     fontSize: 'm',
@@ -895,6 +913,7 @@
     state.friends = new Set();
     state.chess = null;
     state.chessGames = new Map();
+    if (state.wheelEffectActive) endWheelEffect();
     state.typing = null;
   }
 
@@ -3550,7 +3569,7 @@
   }
 
   function setSettingsSection(section) {
-    const sec = ['profile', 'appearance', 'notifications', 'security', 'calls', 'chess', 'about'].includes(section) ? section : 'profile';
+    const sec = ['profile', 'appearance', 'notifications', 'security', 'calls', 'chess', 'wheel', 'about'].includes(section) ? section : 'profile';
     state.settingsSection = sec;
     els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
     els.settingsPanes.forEach((p) => { p.hidden = p.dataset.pane !== sec; });
@@ -3558,6 +3577,7 @@
     if (sec === 'about') updateAboutStats();
     if (sec === 'appearance') applyFontSize(state.fontSize);
     if (sec === 'chess') renderChessPane();
+    if (sec === 'wheel') { drawWheel(); renderWheelLegend(); }
   }
 
   function openSettings(section) {
@@ -4863,6 +4883,408 @@
     if (['easy', 'medium', 'hard'].includes(savedLevel)) state.chessBotLevel = savedLevel;
   } catch (e) { /* ok */ }
 
+  // ------------------------------------------------------------------ 42колесо
+  const WHEEL_PRIZES = [
+    { id: 'screamer', title: 'Скример', label: 'СКРИМЕР', weight: 25, emoji: '😱', color: '#c92a2a', color2: '#8a1414', desc: 'Скример со звуком' },
+    { id: 'medusa', title: 'Туса Медуза', label: 'ТУСА МЕДУЗА', weight: 15, emoji: '🪼', color: '#7b3fe4', color2: '#5323b0', desc: 'Песня «Туса Медуза»' },
+    { id: 'spiders', title: 'Пауки', label: 'ПАУКИ', weight: 10, emoji: '🕷', color: '#34495e', color2: '#1f2a38', desc: 'Пауки бегают по экрану' },
+    { id: 'elephant', title: 'Слон', label: 'СЛОН', weight: 10, emoji: '🐘', color: '#b0743f', color2: '#82502a', desc: 'Слон пробегает с топотом' },
+    { id: 'close', title: 'Закрытие сайта', label: 'ЗАКРЫТИЕ', weight: 10, emoji: '💀', color: '#151a24', color2: '#000000', desc: 'Закрывает мессенджер' },
+    { id: 'cats', title: 'Котики', label: 'КОТИКИ', weight: 30, emoji: '🐱', color: '#e67e22', color2: '#bd5f0c', desc: 'Одно из 5 видео с котиками' },
+  ];
+  const WHEEL_CATS = ['media/wheel/cat1.mp4', 'media/wheel/cat2.mp4', 'media/wheel/cat3.mp4', 'media/wheel/cat4.mp4', 'media/wheel/cat5.mp4'];
+  let wheelAudios = [];
+  let wheelTimers = [];
+
+  function wheelRad(deg) {
+    return (deg - 90) * Math.PI / 180;
+  }
+
+  function drawWheel() {
+    const canvas = els.wheelCanvas;
+    if (!canvas || !canvas.getContext) return;
+    const ctx = canvas.getContext('2d');
+    const size = canvas.width;
+    const cx = size / 2;
+    const cy = size / 2;
+    const R = size / 2 - 12;
+    ctx.clearRect(0, 0, size, size);
+    const total = WHEEL_PRIZES.reduce((sum, p) => sum + p.weight, 0);
+    let start = 0;
+    for (const p of WHEEL_PRIZES) {
+      const sweep = (p.weight / total) * 360;
+      const a0 = wheelRad(start);
+      const a1 = wheelRad(start + sweep);
+      const grad = ctx.createRadialGradient(cx, cy, R * 0.18, cx, cy, R);
+      grad.addColorStop(0, p.color);
+      grad.addColorStop(1, p.color2);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, R, a0, a1);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.stroke();
+      const mid = start + sweep / 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(wheelRad(mid));
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const avail = Math.max(90, R - 34 - (R * 0.24 + 16));
+      let fontSize = sweep < 42 ? 25 : 28;
+      ctx.font = `800 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+      const nameWidth = ctx.measureText(p.label).width;
+      if (nameWidth > avail) {
+        fontSize = Math.max(13, Math.floor(fontSize * avail / nameWidth));
+        ctx.font = `800 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      ctx.fillText(p.label, R - 34, -13);
+      ctx.font = `800 ${Math.max(12, Math.round(fontSize * 0.82))}px "Segoe UI", Arial, sans-serif`;
+      ctx.fillStyle = '#ffe9a8';
+      ctx.fillText(`${Math.round((p.weight / total) * 100)}%`, R - 34, 15);
+      ctx.restore();
+      start += sweep;
+    }
+    ctx.lineWidth = 18;
+    ctx.strokeStyle = '#0b1220';
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#ffd54a';
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 24; i += 1) {
+      const ang = (i / 24) * Math.PI * 2;
+      const lx = cx + Math.cos(ang) * (R - 15);
+      const ly = cy + Math.sin(ang) * (R - 15);
+      ctx.beginPath();
+      ctx.arc(lx, ly, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = i % 2 ? '#ffd54a' : '#ffffff';
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.24, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(8, 12, 22, 0.96)';
+    ctx.fill();
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = '#ffd54a';
+    ctx.stroke();
+  }
+
+  function renderWheelLegend() {
+    if (!els.wheelLegend) return;
+    els.wheelLegend.textContent = '';
+    for (const p of WHEEL_PRIZES) {
+      const row = document.createElement('div');
+      row.className = 'wheel-legend-row';
+      const sw = document.createElement('span');
+      sw.className = 'wheel-legend-swatch';
+      sw.style.background = `linear-gradient(135deg, ${p.color}, ${p.color2})`;
+      const nm = document.createElement('span');
+      nm.className = 'wheel-legend-name';
+      nm.textContent = `${p.emoji} ${p.desc}`;
+      const pct = document.createElement('span');
+      pct.className = 'wheel-legend-pct';
+      pct.textContent = `${p.weight}%`;
+      row.append(sw, nm, pct);
+      els.wheelLegend.appendChild(row);
+    }
+  }
+
+  function wheelPickPrize() {
+    const total = WHEEL_PRIZES.reduce((sum, p) => sum + p.weight, 0);
+    let r = Math.random() * total;
+    for (const p of WHEEL_PRIZES) {
+      if (r < p.weight) return p;
+      r -= p.weight;
+    }
+    return WHEEL_PRIZES[WHEEL_PRIZES.length - 1];
+  }
+
+  function wheelSectorCenter(index) {
+    const total = WHEEL_PRIZES.reduce((sum, p) => sum + p.weight, 0);
+    let start = 0;
+    for (let i = 0; i < index; i += 1) start += (WHEEL_PRIZES[i].weight / total) * 360;
+    const sweep = (WHEEL_PRIZES[index].weight / total) * 360;
+    return start + sweep / 2;
+  }
+
+  function wheelLater(fn, ms) {
+    const id = setTimeout(fn, ms);
+    wheelTimers.push(id);
+    return id;
+  }
+
+  function clearWheelTimers() {
+    for (const id of wheelTimers) clearTimeout(id);
+    wheelTimers = [];
+  }
+
+  function trackWheelAudio(audio) {
+    if (audio) wheelAudios.push(audio);
+    return audio;
+  }
+
+  function wheelSoundBlocked() {
+    if (!state.wheelEffectActive) return;
+    if (els.wheelFxSound) els.wheelFxSound.hidden = false;
+  }
+
+  function playWheelAudio(src, opts) {
+    try {
+      const o = opts || {};
+      const a = new Audio(src);
+      a.volume = o.volume === undefined ? 1 : o.volume;
+      a.loop = !!o.loop;
+      trackWheelAudio(a);
+      const p = a.play();
+      if (p && typeof p.catch === 'function') p.catch(() => wheelSoundBlocked());
+      return a;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function resetWheelFx() {
+    if (els.wheelFxSpiders) els.wheelFxSpiders.textContent = '';
+    if (els.wheelFxElephant) els.wheelFxElephant.hidden = true;
+    if (els.wheelFxMedusa) els.wheelFxMedusa.hidden = true;
+    if (els.wheelFxClosed) els.wheelFxClosed.hidden = true;
+    if (els.wheelFxClose) els.wheelFxClose.hidden = true;
+    if (els.wheelFxSound) els.wheelFxSound.hidden = true;
+    if (els.wheelFxVideo) {
+      const v = els.wheelFxVideo;
+      try { v.pause(); } catch (e) { /* ok */ }
+      v.onended = null;
+      v.removeAttribute('src');
+      v.hidden = true;
+      try { v.load(); } catch (e) { /* ok */ }
+    }
+    document.body.classList.remove('wheel-shake');
+  }
+
+  function endWheelEffect() {
+    state.wheelEffectActive = false;
+    clearWheelTimers();
+    for (const a of wheelAudios) {
+      try { a.pause(); } catch (e) { /* ok */ }
+    }
+    wheelAudios = [];
+    resetWheelFx();
+    if (els.wheelFx) els.wheelFx.hidden = true;
+    if (els.wheelSpin && !state.wheelSpinning) els.wheelSpin.disabled = false;
+  }
+
+  function playWheelVideo(src, isScreamer) {
+    const v = els.wheelFxVideo;
+    if (!v) return;
+    v.hidden = false;
+    v.className = 'wheel-fx-video' + (isScreamer ? ' screamer' : ' cats');
+    v.src = src;
+    v.currentTime = 0;
+    v.onended = () => { if (state.wheelEffectActive) endWheelEffect(); };
+    const p = v.play();
+    if (p && typeof p.catch === 'function') p.catch(() => wheelSoundBlocked());
+  }
+
+  function spawnSpider(box, W, H, delay) {
+    const wrap = document.createElement('div');
+    wrap.className = 'wheel-spider-wrap';
+    const img = document.createElement('img');
+    img.className = 'wheel-spider-img';
+    img.src = 'media/wheel/spiders.png';
+    img.alt = '';
+    img.draggable = false;
+    const size = 100 + Math.random() * 130;
+    img.style.width = size + 'px';
+    img.style.height = 'auto';
+    wrap.appendChild(img);
+    const side = Math.floor(Math.random() * 4);
+    let x0;
+    let y0;
+    let x1;
+    let y1;
+    if (side === 0) {
+      x0 = -size - 40; y0 = H * (0.05 + Math.random() * 0.9);
+      x1 = W + 40; y1 = H * (0.05 + Math.random() * 0.9);
+    } else if (side === 1) {
+      x0 = W + 40; y0 = H * (0.05 + Math.random() * 0.9);
+      x1 = -size - 40; y1 = H * (0.05 + Math.random() * 0.9);
+    } else if (side === 2) {
+      x0 = W * (0.05 + Math.random() * 0.9); y0 = -size - 40;
+      x1 = W * (0.05 + Math.random() * 0.9); y1 = H + 40;
+    } else {
+      x0 = W * (0.05 + Math.random() * 0.9); y0 = H + 40;
+      x1 = W * (0.05 + Math.random() * 0.9); y1 = -size - 40;
+    }
+    const angle = Math.atan2(y1 - y0, x1 - x0);
+    img.style.transform = `rotate(${angle}rad)`;
+    box.appendChild(wrap);
+    const dur = 2300 + Math.random() * 2700;
+    const anim = wrap.animate(
+      [{ transform: `translate(${x0}px, ${y0}px)` }, { transform: `translate(${x1}px, ${y1}px)` }],
+      { duration: dur, delay, easing: 'linear', fill: 'both' }
+    );
+    anim.onfinish = () => wrap.remove();
+    try {
+      img.animate(
+        [
+          { transform: `rotate(${angle}rad) scale(1, 1)` },
+          { transform: `rotate(${angle}rad) scale(1, 0.82)` },
+          { transform: `rotate(${angle}rad) scale(1, 1)` },
+        ],
+        { duration: 170, iterations: Math.ceil((dur + delay) / 170) }
+      );
+    } catch (e) { /* ok */ }
+  }
+
+  function runWheelSpiders() {
+    const box = els.wheelFxSpiders;
+    if (!box) return;
+    box.textContent = '';
+    const W = Math.max(window.innerWidth, 320);
+    const H = Math.max(window.innerHeight, 320);
+    for (let i = 0; i < 12; i += 1) {
+      spawnSpider(box, W, H, i * 130 + Math.random() * 120);
+    }
+    for (let k = 0; k < 7; k += 1) {
+      wheelLater(() => playWheelAudio('media/wheel/spider.mp3', { volume: 1 }), 150 + k * 850 + Math.random() * 250);
+    }
+    wheelLater(() => { if (state.wheelEffectActive) endWheelEffect(); }, 7600);
+  }
+
+  function runWheelElephant() {
+    const box = els.wheelFxElephant;
+    if (!box) return;
+    box.hidden = false;
+    const img = box.querySelector('img');
+    box.style.animation = 'none';
+    if (img) img.style.animation = 'none';
+    void box.offsetWidth;
+    box.style.animation = '';
+    if (img) img.style.animation = '';
+    playWheelAudio('media/wheel/elephant1.mp3', { volume: 1 });
+    wheelLater(() => playWheelAudio('media/wheel/elephant2.mp3', { volume: 1 }), 1300);
+    wheelLater(() => playWheelAudio('media/wheel/elephant1.mp3', { volume: 1 }), 3200);
+    wheelLater(() => playWheelAudio('media/wheel/elephant2.mp3', { volume: 1 }), 4800);
+    wheelLater(() => playWheelAudio('media/wheel/elephant1.mp3', { volume: 1 }), 6200);
+    for (let t = 0; t < 6900; t += 330) {
+      wheelLater(() => {
+        try { if (typeof tone === 'function') tone(62, 0.16, 0.32, 0, 'sine'); } catch (e) { /* ok */ }
+        document.body.classList.add('wheel-shake');
+        setTimeout(() => document.body.classList.remove('wheel-shake'), 150);
+      }, 250 + t);
+    }
+    wheelLater(() => { if (state.wheelEffectActive) endWheelEffect(); }, 7900);
+  }
+
+  function runWheelPrize(prize) {
+    state.wheelEffectActive = true;
+    clearWheelTimers();
+    wheelAudios = [];
+    resetWheelFx();
+    if (els.wheelFx) els.wheelFx.hidden = false;
+    if (els.wheelSpin) els.wheelSpin.disabled = true;
+
+    if (prize.id === 'close') {
+      if (els.wheelFxClose) els.wheelFxClose.hidden = true;
+      try { window.close(); } catch (e) { /* ok */ }
+      wheelLater(() => {
+        if (!state.wheelEffectActive) return;
+        if (els.wheelFxClosed) els.wheelFxClosed.hidden = false;
+      }, 500);
+      return;
+    }
+
+    if (els.wheelFxClose) els.wheelFxClose.hidden = false;
+
+    if (prize.id === 'screamer') {
+      playWheelVideo('media/wheel/screamer.mp4', true);
+      return;
+    }
+    if (prize.id === 'medusa') {
+      if (els.wheelFxMedusa) els.wheelFxMedusa.hidden = false;
+      playWheelAudio('media/wheel/medusa.mp3', { volume: 1 });
+      return;
+    }
+    if (prize.id === 'spiders') {
+      runWheelSpiders();
+      return;
+    }
+    if (prize.id === 'elephant') {
+      runWheelElephant();
+      return;
+    }
+    if (prize.id === 'cats') {
+      const pick = Math.min(WHEEL_CATS.length - 1, Math.floor(Math.random() * WHEEL_CATS.length));
+      playWheelVideo(WHEEL_CATS[pick], false);
+    }
+  }
+
+  function spinWheel() {
+    if (state.wheelSpinning || state.wheelEffectActive) return;
+    const disc = els.wheelDisc;
+    if (!disc) return;
+    state.wheelSpinning = true;
+    if (els.wheelSpin) els.wheelSpin.disabled = true;
+    if (els.wheelResult) { els.wheelResult.hidden = true; els.wheelResult.textContent = ''; }
+    const prize = wheelPickPrize();
+    const idx = WHEEL_PRIZES.indexOf(prize);
+    const total = WHEEL_PRIZES.reduce((sum, p) => sum + p.weight, 0);
+    const center = wheelSectorCenter(idx);
+    const sweep = (prize.weight / total) * 360;
+    const cur = state.wheelRotation || 0;
+    const curMod = ((cur % 360) + 360) % 360;
+    const need = ((-center - curMod) % 360 + 360) % 360;
+    const jitter = (Math.random() - 0.5) * sweep * 0.62;
+    const finalRot = cur + 360 * 6 + need + jitter;
+    state.wheelRotation = finalRot;
+    disc.style.transition = 'transform 4.6s cubic-bezier(0.14, 0.72, 0.12, 1)';
+    disc.style.transform = `rotate(${finalRot}deg)`;
+    if (state.wheelSpinTimer) clearTimeout(state.wheelSpinTimer);
+    state.wheelSpinTimer = setTimeout(() => {
+      state.wheelSpinning = false;
+      if (els.wheelResult) {
+        els.wheelResult.hidden = false;
+        els.wheelResult.textContent = `Выпало: ${prize.emoji} ${prize.title}`;
+      }
+      runWheelPrize(prize);
+    }, 4750);
+  }
+
+  if (els.wheelSpin) els.wheelSpin.addEventListener('click', spinWheel);
+  if (els.wheelFxClose) els.wheelFxClose.addEventListener('click', endWheelEffect);
+  if (els.wheelFxVideo) {
+    els.wheelFxVideo.addEventListener('click', () => {
+      if (state.wheelEffectActive) endWheelEffect();
+    });
+  }
+  if (els.wheelFxReopen) els.wheelFxReopen.addEventListener('click', () => location.reload());
+  if (els.wheelFxSound) {
+    els.wheelFxSound.addEventListener('click', () => {
+      els.wheelFxSound.hidden = true;
+      const v = els.wheelFxVideo;
+      if (v && !v.hidden && v.getAttribute('src')) {
+        const p = v.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+      for (const a of wheelAudios) {
+        try { const p = a.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { /* ok */ }
+      }
+    });
+  }
+  drawWheel();
+  renderWheelLegend();
+
   // ------------------------------------------------------------------ Проверка микрофона/камеры в настройках
   let callTestStream = null;
 
@@ -4915,6 +5337,11 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (state.wheelEffectActive) {
+      if (els.wheelFxClosed && !els.wheelFxClosed.hidden) return;
+      endWheelEffect();
+      return;
+    }
     if (els.imgViewer && !els.imgViewer.hidden) { closeImageViewer(); return; }
     if (els.emojiPanel && !els.emojiPanel.hidden) { setEmojiPanel(false); return; }
     if (els.profileModal && !els.profileModal.hidden) { closeProfile(); return; }
