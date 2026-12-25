@@ -4188,6 +4188,7 @@
       state.notifyVolume = Math.min(1, Math.max(0, Number(els.volNotify.value) / 100));
       if (els.volNotifyVal) els.volNotifyVal.textContent = els.volNotify.value + '%';
       try { localStorage.setItem(LS_VOL_NOTIFY, String(state.notifyVolume)); } catch (e) { /* ok */ }
+      applyWheelVolume();
     });
   }
   if (els.volCall) {
@@ -5882,12 +5883,32 @@
     if (els.wheelFxSound) els.wheelFxSound.hidden = false;
   }
 
+  function wheelVolume() {
+    const nv = Number(state.notifyVolume);
+    const scale = Number.isFinite(nv) ? Math.min(1, Math.max(0, nv)) : 1;
+    return Math.max(0, Math.min(1, WHEEL_VOLUME * scale));
+  }
+
+  function applyWheelVolume() {
+    const vol = wheelVolume();
+    for (const a of wheelAudios) {
+      try {
+        const base = a.__wheelBase === undefined ? 1 : a.__wheelBase;
+        a.volume = Math.max(0, Math.min(1, base * vol));
+      } catch (e) { /* ok */ }
+    }
+    if (els.wheelFxVideo) {
+      try { els.wheelFxVideo.volume = vol; } catch (e) { /* ok */ }
+    }
+  }
+
   function playWheelAudio(src, opts) {
     try {
       const o = opts || {};
       const a = new Audio(src);
       const baseVol = o.volume === undefined ? 1 : o.volume;
-      a.volume = Math.max(0, Math.min(1, baseVol * WHEEL_VOLUME));
+      a.__wheelBase = baseVol;
+      a.volume = Math.max(0, Math.min(1, baseVol * wheelVolume()));
       a.loop = !!o.loop;
       trackWheelAudio(a);
       const p = a.play();
@@ -5934,7 +5955,7 @@
     v.className = 'wheel-fx-video' + (isScreamer ? ' screamer' : ' cats');
     v.src = src;
     v.currentTime = 0;
-    v.volume = WHEEL_VOLUME;
+    v.volume = wheelVolume();
     v.onended = () => { if (state.wheelEffectActive) endWheelEffect(); };
     const p = v.play();
     if (p && typeof p.catch === 'function') p.catch(() => wheelSoundBlocked());
