@@ -5321,11 +5321,11 @@
     box.textContent = '';
     box.hidden = false;
     const herd = [
-      { bottom: '1vh', width: 'min(44vw, 520px)', delay: 0, dur: 7.2 },
-      { bottom: '14vh', width: 'min(36vw, 420px)', delay: 0.3, dur: 7.7 },
-      { bottom: '26vh', width: 'min(30vw, 350px)', delay: 0.65, dur: 6.9 },
-      { bottom: '6vh', width: 'min(25vw, 300px)', delay: 1.0, dur: 7.9 },
-      { bottom: '19vh', width: 'min(21vw, 250px)', delay: 1.3, dur: 7.4 },
+      { bottom: '1vh', width: 'min(38vw, 440px)', delay: 0, dur: 7.2 },
+      { bottom: '14vh', width: 'min(31vw, 360px)', delay: 0.3, dur: 7.7 },
+      { bottom: '26vh', width: 'min(26vw, 300px)', delay: 0.65, dur: 6.9 },
+      { bottom: '6vh', width: 'min(22vw, 250px)', delay: 1.0, dur: 7.9 },
+      { bottom: '19vh', width: 'min(18vw, 210px)', delay: 1.3, dur: 7.4 },
     ];
     let longest = 0;
     for (const h of herd) {
