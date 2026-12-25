@@ -131,6 +131,27 @@ async def main():
         assert any(u["name"] == B and u["online"] for u in p1["users"])
         await register(vera, C, EMAIL_C)
 
+        # --- юзернеймы и добавление в друзья ---
+        assert isinstance(wa.get("profile"), dict) and re.match(r"^@\d{8}$", wa["profile"]["username"]), wa.get("profile")
+        assert wa.get("friends") == [], wa
+        uname_a = wa["profile"]["username"]
+        uname_b = wb["profile"]["username"]
+        assert uname_a != uname_b
+        assert any(u["name"] == A and u.get("username") == uname_a for u in wb["users"]), wb["users"]
+        await bob.send(json.dumps({"type": "friend-add", "username": uname_a}))
+        fb = await recv_until(bob, "friends_updated")
+        assert uname_a in fb["friends"], fb
+        fa = await recv_until(alice, "friends_updated")
+        assert uname_b in fa["friends"], fa
+        added_b = await recv_until(bob, "friend_added")
+        assert added_b.get("self_action") and added_b["by"] == A, added_b
+        added_a = await recv_until(alice, "friend_added")
+        assert added_a.get("by") == B and not added_a.get("self_action"), added_a
+        # несуществующий юзернейм
+        await bob.send(json.dumps({"type": "friend-add", "username": "@00000000"}))
+        fe = await recv_until(bob, "friend_error")
+        assert fe["error"] == "not_found", fe
+
         # --- личный чат ---
         await alice.send(json.dumps({"type": "message", "to": B_LOW, "text": "Привет, Боб!", "tempId": "t1"}))
         echo = await recv_until(alice, "message")
@@ -332,6 +353,39 @@ async def main():
         await b4.send(json.dumps({"type": "group-leave", "groupId": gid2}))
         ge3 = await recv_until(b4, "group_error")
         assert ge3["error"] == "not_member", ge3
+
+    # --- переименование и смена пароля ---
+    new_b = f"Боб{SUF}Новый"
+    async with connect(WS) as r1:
+        await r1.send(json.dumps({"type": "login", "name": EMAIL_B, "password": PASSWORD}))
+        wr = await recv_until(r1, "welcome")
+        assert wr["me"] == B, wr
+        await r1.send(json.dumps({"type": "profile-update", "name": new_b, "bio": "привет"}))
+        nc = await recv_until(r1, "name_changed")
+        assert nc["old"] == B and nc["name"] == new_b, nc
+        upd = await recv_until(r1, "profile_updated")
+        assert upd["name"] == new_b and upd["bio"] == "привет", upd
+        # занятое имя
+        await r1.send(json.dumps({"type": "profile-update", "name": A}))
+        pe = await recv_until(r1, "profile_error")
+        assert pe["error"] == "name_taken", pe
+        # недопустимое имя
+        await r1.send(json.dumps({"type": "profile-update", "name": "x"}))
+        pe2 = await recv_until(r1, "profile_error")
+        assert pe2["error"] == "bad_name", pe2
+        # смена пароля: неверный старый и успешный
+        await r1.send(json.dumps({"type": "change-password", "oldPassword": "wrong", "newPassword": "newpass1"}))
+        perr = await recv_until(r1, "password_error")
+        assert perr["error"] == "bad_password", perr
+        await r1.send(json.dumps({"type": "change-password", "oldPassword": PASSWORD, "newPassword": "newpass1"}))
+        pc = await recv_until(r1, "password_changed")
+        assert pc["type"] == "password_changed"
+    async with connect(WS) as r2:
+        await r2.send(json.dumps({"type": "login", "name": new_b, "password": "newpass1"}))
+        wr2 = await recv_until(r2, "welcome")
+        assert wr2["me"] == new_b, wr2
+        assert uname_a in wr2.get("friends", []), wr2.get("friends")
+        assert wr2["profile"]["username"] == uname_b, wr2["profile"]
 
     print("ALL PROTOCOL TESTS PASSED")
 

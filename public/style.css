@@ -1604,3 +1604,125 @@ body[data-theme="dark"] .msg.out .msg-meta { color: #6ab2f2; }
   .settings-nav { padding-right: 48px; }
   .settings-head { position: absolute; top: 6px; right: 8px; padding: 0; z-index: 2; }
 }
+
+/* --- друзья, поиск, юзернейм, новые разделы настроек --- */
+.profile-username { font-size: 13.5px; color: var(--accent); margin-top: 2px; }
+
+.user-add {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 15px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.user-add:hover { filter: brightness(1.08); }
+.user-add.added { background: var(--tg-hover); color: var(--tg-text-2); cursor: default; }
+
+.user-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.user-main:hover .user-name { color: var(--accent); }
+
+.username-row { display: flex; align-items: center; gap: 8px; }
+.username-row .settings-input { flex: 1 1 auto; min-width: 0; }
+.username-row .btn { flex: 0 0 auto; padding: 10px 14px; }
+
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--tg-input);
+  border: 1px solid var(--tg-line);
+  border-radius: 12px;
+}
+.segmented button {
+  border: none;
+  background: transparent;
+  color: var(--tg-text);
+  padding: 8px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.segmented button:hover { background: var(--tg-hover); }
+.segmented button.active { background: var(--accent); color: #fff; }
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  cursor: pointer;
+  position: relative;
+  margin: 0 !important;
+}
+.toggle-text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.toggle-title { font-size: 14.5px; font-weight: 600; color: var(--tg-text); }
+.toggle-sub { font-size: 12.5px; color: var(--tg-text-2); line-height: 1.35; }
+.toggle-input { position: absolute; opacity: 0; width: 0; height: 0; }
+.toggle-ui {
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--tg-hover);
+  border: 1px solid var(--tg-line);
+  position: relative;
+  flex: 0 0 auto;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.toggle-ui::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s ease;
+}
+.toggle-input:checked + .toggle-ui { background: var(--accent); border-color: var(--accent); }
+.toggle-input:checked + .toggle-ui::after { transform: translateX(18px); }
+.toggle-input:focus-visible + .toggle-ui { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.about-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--tg-card);
+  border: 1px solid var(--tg-line);
+  margin-bottom: 6px;
+}
+.about-logo { border-radius: 16px; flex: 0 0 auto; }
+.about-name { font-size: 19px; font-weight: 700; }
+.about-desc { font-size: 13px; color: var(--tg-text-2); line-height: 1.4; margin-top: 2px; }
+
+#pw-note.error { color: #ff8f93; }
+
+body[data-font="s"] .msg-text { font-size: 13px; }
+body[data-font="m"] .msg-text { font-size: 14.5px; }
+body[data-font="l"] .msg-text { font-size: 16.5px; }

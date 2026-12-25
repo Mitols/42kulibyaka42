@@ -94,7 +94,7 @@
         </button>
         <div class="search">
           <svg class="search-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <input id="search" type="search" placeholder="Поиск" autocomplete="off" aria-label="Поиск">
+          <input id="search" type="search" placeholder="Поиск по имени или @юзернейму" autocomplete="off" aria-label="Поиск по имени или юзернейму">
         </div>
         <button type="button" id="btn-new-group" class="icon-btn tg-icon new-group" title="Создать группу" aria-label="Создать группу">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
@@ -210,11 +210,14 @@
       </button>
       <div class="avatar huge" id="profile-avatar"></div>
       <div class="profile-name" id="profile-name"></div>
+      <div class="profile-username" id="profile-username"></div>
       <div class="profile-status" id="profile-status"></div>
       <div class="profile-bio" id="profile-bio"></div>
       <div class="profile-actions">
+        <button type="button" id="profile-add-friend" class="btn primary">Добавить в друзья</button>
         <button type="button" id="profile-message" class="btn primary">Написать</button>
         <button type="button" id="profile-call" class="btn">Позвонить</button>
+        <button type="button" id="profile-remove-friend" class="btn">Убрать из друзей</button>
         <button type="button" id="profile-edit" class="btn primary" hidden>Редактировать профиль</button>
       </div>
     </div>
@@ -245,9 +248,21 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/></svg>
           <span>Оформление</span>
         </button>
+        <button type="button" class="settings-tab" data-section="notifications">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          <span>Уведомления</span>
+        </button>
+        <button type="button" class="settings-tab" data-section="security">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Безопасность</span>
+        </button>
         <button type="button" class="settings-tab" data-section="calls">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.8.7a2 2 0 0 1 1.8 2.1z"/></svg>
           <span>Звонки</span>
+        </button>
+        <button type="button" class="settings-tab" data-section="about">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+          <span>О приложении</span>
         </button>
         <div class="settings-spacer"></div>
         <button type="button" class="settings-tab settings-logout" id="logout">
@@ -268,7 +283,14 @@
             </div>
           </div>
           <label class="settings-label" for="prof-name">Имя</label>
-          <input id="prof-name" class="settings-input" readonly>
+          <input id="prof-name" class="settings-input" maxlength="24" autocomplete="off" placeholder="Ваше имя">
+          <div class="field-note">2–24 символа: буквы, цифры, пробел, _ . - Видно друзьям в чатах и звонках.</div>
+          <label class="settings-label" for="prof-username">Юзернейм</label>
+          <div class="username-row">
+            <input id="prof-username" class="settings-input" readonly>
+            <button type="button" id="prof-username-copy" class="btn" title="Скопировать юзернейм">Скопировать</button>
+          </div>
+          <div class="field-note">Выдаётся автоматически при регистрации и не меняется. По нему вас находят в поиске.</div>
           <label class="settings-label" for="prof-email">Почта</label>
           <input id="prof-email" class="settings-input" readonly>
           <label class="settings-label" for="prof-bio">О себе</label>
@@ -289,7 +311,47 @@
           </div>
           <div class="settings-label">Цвет акцента</div>
           <div class="accent-row" id="accent-row"></div>
-          <div class="field-note">Тема и цвет сохраняются в этом браузере.</div>
+          <div class="settings-label">Размер текста сообщений</div>
+          <div class="segmented" id="font-size-grid">
+            <button type="button" data-fontsize="s">Мелкий</button>
+            <button type="button" data-fontsize="m">Обычный</button>
+            <button type="button" data-fontsize="l">Крупный</button>
+          </div>
+          <div class="field-note">Тема, цвет и размер текста сохраняются в этом браузере.</div>
+        </div>
+        <div class="settings-pane" data-pane="notifications" hidden>
+          <h2 class="pane-title">Уведомления</h2>
+          <label class="toggle-row">
+            <span class="toggle-text">
+              <span class="toggle-title">Звук новых сообщений</span>
+              <span class="toggle-sub">Короткий сигнал, когда приходит сообщение в неоткрытый чат</span>
+            </span>
+            <input type="checkbox" id="set-sound" class="toggle-input">
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row">
+            <span class="toggle-text">
+              <span class="toggle-title">Показывать счётчик в заголовке вкладки</span>
+              <span class="toggle-sub">Число непрочитанных сообщений в названии вкладки</span>
+            </span>
+            <input type="checkbox" id="set-badge-title" class="toggle-input">
+            <span class="toggle-ui" aria-hidden="true"></span>
+          </label>
+          <div class="field-note">Уведомления работают, пока открыта вкладка с мессенджером.</div>
+        </div>
+        <div class="settings-pane" data-pane="security" hidden>
+          <h2 class="pane-title">Безопасность</h2>
+          <p class="settings-text">Смена пароля для входа. Пароль хранится на сервере в виде криптографического хеша.</p>
+          <label class="settings-label" for="pw-old">Текущий пароль</label>
+          <input id="pw-old" class="settings-input" type="password" autocomplete="current-password">
+          <label class="settings-label" for="pw-new">Новый пароль</label>
+          <input id="pw-new" class="settings-input" type="password" autocomplete="new-password" placeholder="Не менее 4 символов">
+          <label class="settings-label" for="pw-new2">Повторите новый пароль</label>
+          <input id="pw-new2" class="settings-input" type="password" autocomplete="new-password">
+          <div class="settings-actions">
+            <button type="button" id="pw-save" class="btn primary">Сменить пароль</button>
+            <span id="pw-note" class="settings-saved" hidden></span>
+          </div>
         </div>
         <div class="settings-pane" data-pane="calls" hidden>
           <h2 class="pane-title">Звонки</h2>
@@ -301,6 +363,26 @@
           </div>
           <div class="settings-label">Серверы подключения (ICE)</div>
           <p class="settings-text settings-mono" id="call-ice-info">—</p>
+        </div>
+        <div class="settings-pane" data-pane="about" hidden>
+          <h2 class="pane-title">О приложении</h2>
+          <div class="about-card">
+            <img class="about-logo" src="img/logo.png" alt="" width="64" height="64">
+            <div>
+              <div class="about-name">кулебяка</div>
+              <div class="about-desc">Мессенджер с личными чатами, группами и звонками. Версия 1.0</div>
+            </div>
+          </div>
+          <div class="settings-label">Ваш юзернейм</div>
+          <div class="username-row">
+            <input id="about-username" class="settings-input" readonly>
+            <button type="button" id="about-copy" class="btn">Скопировать</button>
+          </div>
+          <div class="settings-label">Статистика</div>
+          <p class="settings-text" id="about-stats">—</p>
+          <div class="settings-actions">
+            <button type="button" id="about-reset" class="btn">Сбросить настройки оформления</button>
+          </div>
         </div>
       </section>
     </div>

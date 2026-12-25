@@ -38,6 +38,8 @@ MAX_GROUP_NAME = 40
 MAX_BIO = 200
 MAX_AVATAR_LEN = 120_000
 AVATAR_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$")
+USERNAME_DIGITS = 8
+RESERVED_USERNAMES = {"mitols": "@42424242"}
 MIN_PASSWORD = 4
 MAX_PASSWORD = 128
 NAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё0-9 _.\-]{2,24}$")
@@ -243,6 +245,64 @@ def find_user_by_email(email_addr):
 
 def email_taken(email_addr):
     return find_user_by_email(email_addr) is not None
+
+
+def find_user_by_username(username):
+    target = str(username or "").strip().casefold()
+    if target and not target.startswith("@"):
+        target = "@" + target
+    if not target or target == "@":
+        return None
+    for entry in db["users"].values():
+        if (entry.get("username") or "").casefold() == target:
+            return entry
+    return None
+
+
+def gen_username():
+    for _ in range(200):
+        uname = "@" + "".join(str(secrets.randbelow(10)) for _ in range(USERNAME_DIGITS))
+        if find_user_by_username(uname) is None:
+            return uname
+    return "@" + secrets.token_hex(4)
+
+
+def ensure_usernames():
+    """Выдаёт @username всем пользователям без него; @42424242 закреплён за mitols."""
+    changed = False
+    for key, entry in db["users"].items():
+        target = RESERVED_USERNAMES.get(key)
+        if target and (entry.get("username") or "").casefold() != target.casefold():
+            other = find_user_by_username(target)
+            if other is not None and other is not entry:
+                other["username"] = ""
+            entry["username"] = target
+            changed = True
+    for entry in db["users"].values():
+        uname = str(entry.get("username") or "").strip()
+        if not uname.startswith("@") or len(uname) < 2:
+            entry["username"] = gen_username()
+            changed = True
+        entry.setdefault("bio", "")
+        if not isinstance(entry.get("friends"), list):
+            entry["friends"] = []
+            changed = True
+    if changed:
+        save_db()
+        print("[db] юзернеймы пользователей обновлены", flush=True)
+
+
+ensure_usernames()
+
+
+def friend_usernames(entry):
+    """Список юзернеймов друзей, отфильтрованный по существующим пользователям."""
+    known = {e.get("username") for e in db["users"].values() if e.get("username")}
+    out = []
+    for uname in entry.get("friends", []) or []:
+        if uname in known and uname not in out:
+            out.append(uname)
+    return out
 
 
 # ------------------------------------------------------------------------ Почта
@@ -708,6 +768,7 @@ def public_users():
     users = [
         {
             "name": entry["name"],
+            "username": entry.get("username", ""),
             "online": entry["name"] in connections,
             "bio": entry.get("bio", ""),
             "avatar": entry.get("avatar", ""),
@@ -775,10 +836,12 @@ async def send_welcome(ws, entry):
             "token": entry["token"],
             "profile": {
                 "name": entry["name"],
+                "username": entry.get("username", ""),
                 "email": entry.get("email", ""),
                 "bio": entry.get("bio", ""),
                 "avatar": entry.get("avatar", ""),
             },
+            "friends": friend_usernames(entry),
             "users": public_users(),
             "groups": public_groups(),
         },
@@ -808,10 +871,14 @@ async def finish_verified_registration(ws, rec):
         return None
     entry = {
         "name": name,
+        "username": gen_username(),
         "email": rec["email"],
         "hash": hash_password(rec["password"]),
         "token": secrets.token_urlsafe(32),
         "created": int(time.time()),
+        "bio": "",
+        "avatar": "",
+        "friends": [],
     }
     db["users"][key] = entry
     db["pending"].pop(rec["email_cf"], None)
@@ -1354,11 +1421,65 @@ async def handle_call(ws, me, msg):
         await send_json(target_ws, {**msg, "from": me, "to": to})
 
 
+def rename_user(entry, new_name):
+    """Переименовывает пользователя, перенося все связи (подключения, группы, сообщения, звонки)."""
+    old_name = entry["name"]
+    old_key = find_user_key(old_name)
+    new_key = find_user_key(new_name)
+    if old_name == new_name:
+        return
+    entry["name"] = new_name
+    if new_key != old_key:
+        db["users"].pop(old_key, None)
+        db["users"][new_key] = entry
+    ws_old = connections.pop(old_name, None)
+    if ws_old is not None:
+        connections[new_name] = ws_old
+    for sock, n in list(conn_users.items()):
+        if n == old_name:
+            conn_users[sock] = new_name
+    for g in db["groups"].values():
+        members = g.get("members") or []
+        if old_name in members:
+            g["members"] = [new_name if m == old_name else m for m in members]
+        if g.get("createdBy") == old_name:
+            g["createdBy"] = new_name
+    for m in db["messages"]:
+        if isinstance(m, dict):
+            if m.get("from") == old_name:
+                m["from"] = new_name
+            if m.get("to") == old_name:
+                m["to"] = new_name
+    for call in active_calls.values():
+        if call.get("caller") == old_name:
+            call["caller"] = new_name
+        if call.get("callee") == old_name:
+            call["callee"] = new_name
+    for rec in group_calls.values():
+        rec["joined"] = {new_name if n == old_name else n for n in rec.get("joined", set())}
+        rec["invited"] = {new_name if n == old_name else n for n in rec.get("invited", set())}
+
+
 async def handle_profile_update(ws, me, msg):
     entry = db["users"].get(find_user_key(me))
     if entry is None:
         return
+    old_name = entry["name"]
+    renamed = False
     changed = False
+    if "name" in msg:
+        new_name = str(msg.get("name") or "").strip()
+        if new_name != old_name:
+            if not NAME_RE.match(new_name):
+                await send_json(ws, {"type": "profile_error", "error": "bad_name"})
+                return
+            new_key = find_user_key(new_name)
+            if new_key != find_user_key(old_name) and new_key in db["users"]:
+                await send_json(ws, {"type": "profile_error", "error": "name_taken"})
+                return
+            rename_user(entry, new_name)
+            renamed = True
+            changed = True
     if "avatar" in msg:
         avatar = str(msg.get("avatar") or "").strip()
         if avatar == "":
@@ -1378,6 +1499,7 @@ async def handle_profile_update(ws, me, msg):
     payload = {
         "type": "profile_updated",
         "name": entry["name"],
+        "username": entry.get("username", ""),
         "bio": entry.get("bio", ""),
         "avatar": entry.get("avatar", ""),
     }
@@ -1385,7 +1507,90 @@ async def handle_profile_update(ws, me, msg):
         await send_json(ws, payload)
         return
     save_db()
+    if renamed:
+        await send_json(ws, {"type": "name_changed", "old": old_name, "name": entry["name"]})
     await broadcast_users(payload)
+    if renamed:
+        await broadcast_presence()
+
+
+async def handle_change_password(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    old_pw = str(msg.get("oldPassword", ""))
+    new_pw = str(msg.get("newPassword", ""))
+    if not verify_password(old_pw, entry.get("hash", "")):
+        await send_json(ws, {"type": "password_error", "error": "bad_password"})
+        return
+    if not (MIN_PASSWORD <= len(new_pw) <= MAX_PASSWORD):
+        await send_json(ws, {"type": "password_error", "error": "weak_password"})
+        return
+    entry["hash"] = hash_password(new_pw)
+    save_db()
+    await send_json(ws, {"type": "password_changed"})
+
+
+async def handle_friend_add(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    target = find_user_by_username(msg.get("username"))
+    if target is None:
+        await send_json(ws, {"type": "friend_error", "error": "not_found"})
+        return
+    if target is entry:
+        await send_json(ws, {"type": "friend_error", "error": "self"})
+        return
+    a = entry.get("username", "")
+    b = target.get("username", "")
+    if not a or not b:
+        await send_json(ws, {"type": "friend_error", "error": "not_found"})
+        return
+    fa = entry.setdefault("friends", [])
+    fb = target.setdefault("friends", [])
+    changed = False
+    if b not in fa:
+        fa.append(b)
+        changed = True
+    if a not in fb:
+        fb.append(a)
+        changed = True
+    if changed:
+        save_db()
+    await send_json(ws, {"type": "friends_updated", "friends": friend_usernames(entry)})
+    target_ws = connections.get(target["name"])
+    if target_ws is not None:
+        await send_json(target_ws, {"type": "friends_updated", "friends": friend_usernames(target)})
+        if changed:
+            await send_json(target_ws, {"type": "friend_added", "by": entry["name"]})
+    if changed:
+        await send_json(ws, {"type": "friend_added", "by": target["name"], "self_action": True})
+
+
+async def handle_friend_remove(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    target = find_user_by_username(msg.get("username"))
+    if target is None or target is entry:
+        await send_json(ws, {"type": "friend_error", "error": "not_found"})
+        return
+    a = entry.get("username", "")
+    b = target.get("username", "")
+    changed = False
+    if b in entry.get("friends", []):
+        entry["friends"].remove(b)
+        changed = True
+    if a in target.get("friends", []):
+        target["friends"].remove(a)
+        changed = True
+    if changed:
+        save_db()
+    await send_json(ws, {"type": "friends_updated", "friends": friend_usernames(entry)})
+    target_ws = connections.get(target["name"])
+    if target_ws is not None:
+        await send_json(target_ws, {"type": "friends_updated", "friends": friend_usernames(target)})
 
 
 async def handle_message(ws, me, msg):
@@ -1396,12 +1601,17 @@ async def handle_message(ws, me, msg):
         await handle_group(ws, me, msg)
     elif kind == "profile-update":
         await handle_profile_update(ws, me, msg)
+    elif kind == "change-password":
+        await handle_change_password(ws, me, msg)
+    elif kind == "friend-add":
+        await handle_friend_add(ws, me, msg)
+    elif kind == "friend-remove":
+        await handle_friend_remove(ws, me, msg)
     elif kind in CALL_SIGNALS:
         await handle_call(ws, me, msg)
 
 
 async def handle(ws):
-    name = None
     try:
         async for raw in ws:
             try:
@@ -1410,13 +1620,15 @@ async def handle(ws):
                 continue
             if not isinstance(msg, dict):
                 continue
-            if name is None:
-                name = await handle_auth(ws, msg)
+            current = conn_users.get(ws)
+            if current is None:
+                await handle_auth(ws, msg)
                 continue
-            await handle_message(ws, name, msg)
+            await handle_message(ws, current, msg)
     except ConnectionClosed:
         pass
     finally:
+        name = conn_users.get(ws)
         if name is not None and connections.get(name) is ws:
             del connections[name]
             conn_users.pop(ws, None)

@@ -87,7 +87,16 @@ class User:
         expect(self.page.locator("#me-name")).to_have_text(name)
 
     def open_user(self, peer):
-        self.page.locator(".user", has_text=peer).first.click()
+        page = self.page
+        page.fill("#search", peer)
+        row = page.locator(".user", has_text=peer).first
+        row.wait_for(timeout=10000)
+        add = row.locator(".user-add")
+        if add.count() > 0:
+            add.click()
+            expect(page.locator(".user", has_text=peer).first.locator(".user-add")).to_have_count(0, timeout=5000)
+        page.fill("#search", "")
+        page.locator(".user", has_text=peer).first.click()
         expect(self.page.locator("#peer-name")).to_have_text(peer)
 
     def open_group(self, group_name):
@@ -194,9 +203,13 @@ def main():
         listener = User(browser_plain, n_l, e_l, fake_media=False)
         log("регистрация по почте с кодом из письма работает (в т.ч. повтор после неверного кода)")
 
-        # --- присутствие и личный чат ---
-        a.page.wait_for_selector(f".user:has-text('{n_b}')")
-        expect(a.page.locator(".user", has_text=n_b).locator(".user-sub")).to_have_text("в сети")
+        # --- присутствие, поиск по имени/@юзернейму и личный чат ---
+        a.page.fill("#search", n_b)
+        row_b = a.page.locator(".user", has_text=n_b).first
+        row_b.wait_for(timeout=10000)
+        expect(row_b.locator(".user-sub")).to_contain_text("@")
+        expect(row_b.locator(".user-sub")).to_contain_text("в сети")
+        a.page.fill("#search", "")
         a.open_user(n_b)
         b.open_user(n_a)
         a.page.fill("#input", "Привет, Борис!")

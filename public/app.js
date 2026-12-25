@@ -99,10 +99,13 @@
     profileClose: $('profile-close'),
     profileAvatar: $('profile-avatar'),
     profileName: $('profile-name'),
+    profileUsername: $('profile-username'),
     profileStatus: $('profile-status'),
     profileBio: $('profile-bio'),
+    profileAddFriend: $('profile-add-friend'),
     profileMessage: $('profile-message'),
     profileCall: $('profile-call'),
+    profileRemoveFriend: $('profile-remove-friend'),
     profileEdit: $('profile-edit'),
     settingsModal: $('settings-modal'),
     settingsClose: $('settings-close'),
@@ -115,6 +118,8 @@
     profAvatarRemove: $('prof-avatar-remove'),
     profAvatarInput: $('prof-avatar-input'),
     profName: $('prof-name'),
+    profUsername: $('prof-username'),
+    profUsernameCopy: $('prof-username-copy'),
     profEmail: $('prof-email'),
     profBio: $('prof-bio'),
     profBioCount: $('prof-bio-count'),
@@ -122,6 +127,18 @@
     profSavedNote: $('prof-saved-note'),
     themeGrid: $('theme-grid'),
     accentRow: $('accent-row'),
+    fontSizeGrid: $('font-size-grid'),
+    setSound: $('set-sound'),
+    setBadgeTitle: $('set-badge-title'),
+    pwOld: $('pw-old'),
+    pwNew: $('pw-new'),
+    pwNew2: $('pw-new2'),
+    pwSave: $('pw-save'),
+    pwNote: $('pw-note'),
+    aboutUsername: $('about-username'),
+    aboutCopy: $('about-copy'),
+    aboutStats: $('about-stats'),
+    aboutReset: $('about-reset'),
     btnCallTest: $('btn-call-test'),
     callTestVideo: $('call-test-video'),
     callTestStatus: $('call-test-status'),
@@ -130,6 +147,11 @@
 
   const LS_TOKEN = 'volna_token';
   const LS_UNREAD = 'volna_unread_';
+  const LS_THEME = 'kulebaka_theme';
+  const LS_ACCENT = 'kulebaka_accent';
+  const LS_FONT = 'kulebaka_font';
+  const LS_SOUND = 'kulebaka_sound';
+  const LS_BADGE = 'kulebaka_badge_title';
 
   const state = {
     ws: null,
@@ -155,8 +177,12 @@
       ],
     }],
     meProfile: null,
+    friends: new Set(),
     theme: 'dark',
     accent: 'blue',
+    fontSize: 'm',
+    soundOn: true,
+    badgeTitle: true,
     pendingAvatar: undefined,
     settingsSection: 'profile',
     profSavedTimer: null,
@@ -361,7 +387,14 @@
   function stopTitleAlert() {
     if (state.titleInt) clearInterval(state.titleInt);
     state.titleInt = null;
-    document.title = state.titleBase;
+    updateTitleBadge();
+  }
+  function updateTitleBadge() {
+    if (state.titleInt) return;
+    const base = state.titleBase || 'кулебяка — мессенджер';
+    let n = 0;
+    if (state.badgeTitle) for (const v of state.unread.values()) n += Number(v) || 0;
+    document.title = n > 0 ? `(${n}) ${base}` : base;
   }
 
   // ------------------------------------------------------------------ Сеть
@@ -814,6 +847,7 @@
     state.groups.clear();
     state.messages.clear();
     state.unread.clear();
+    state.friends = new Set();
     state.typing = null;
   }
 
@@ -919,7 +953,30 @@
         onProfileUpdated(msg);
         break;
       case 'profile_error':
-        showToast(msg.error === 'bad_avatar' ? 'Не удалось сохранить фото — попробуйте другое.' : 'Не удалось сохранить профиль');
+        if (msg.error === 'name_taken') showToast('Это имя уже занято — выберите другое');
+        else if (msg.error === 'bad_name') showToast('Имя: 2–24 символа (буквы, цифры, пробел, _ . -)');
+        else if (msg.error === 'bad_avatar') showToast('Не удалось сохранить фото — попробуйте другое.');
+        else showToast('Не удалось сохранить профиль');
+        break;
+      case 'name_changed':
+        onNameChanged(msg);
+        break;
+      case 'friends_updated':
+        onFriendsUpdated(msg);
+        break;
+      case 'friend_added':
+        showToast(msg.self_action ? `Вы добавили ${msg.by} в друзья` : `${msg.by} добавил(а) вас в друзья`);
+        break;
+      case 'friend_error':
+        if (msg.error === 'not_found') showToast('Пользователь с таким юзернеймом не найден');
+        else if (msg.error === 'self') showToast('Это ваш собственный юзернейм');
+        else showToast('Не удалось добавить в друзья');
+        break;
+      case 'password_changed':
+        onPasswordChanged();
+        break;
+      case 'password_error':
+        onPasswordError(msg.error);
         break;
       case 'history':
         onHistory(msg);
@@ -1010,10 +1067,12 @@
     state.users = new Map((msg.users || []).map((u) => [u.name, u]));
     state.groups = new Map((msg.groups || []).map((g) => [g.id, g]));
     state.meProfile = msg.profile
-      ? { name: msg.profile.name || msg.me, email: msg.profile.email || msg.email || '', bio: msg.profile.bio || '', avatar: msg.profile.avatar || '' }
-      : { name: msg.me, email: msg.email || '', bio: '', avatar: '' };
+      ? { name: msg.profile.name || msg.me, username: msg.profile.username || '', email: msg.profile.email || msg.email || '', bio: msg.profile.bio || '', avatar: msg.profile.avatar || '' }
+      : { name: msg.me, username: '', email: msg.email || '', bio: '', avatar: '' };
     state.pendingAvatar = undefined;
+    state.friends = new Set(msg.friends || []);
     loadUnread();
+    updateTitleBadge();
 
     setAuthBusy(false);
     showAuthError('');
@@ -1118,49 +1177,141 @@
 
   // ------------------------------------------------------------------ Список: друзья и группы
 
+  function isFriend(user) {
+    return !!(user && user.username && state.friends.has(user.username));
+  }
+
+  function findUserByUsername(username) {
+    const target = String(username || '').trim().toLowerCase();
+    if (!target) return null;
+    for (const u of state.users.values()) {
+      if ((u.username || '').toLowerCase() === target) return u;
+    }
+    return null;
+  }
+
+  function addFriendByUsername(username) {
+    if (!username) return;
+    if (!wsSend({ type: 'friend-add', username })) showToast('Нет соединения с сервером');
+  }
+
   function renderUsers() {
-    const query = els.search.value.trim().toLowerCase();
-    const users = [...state.users.values()]
-      .filter((u) => u.name !== state.me)
-      .filter((u) => !query || u.name.toLowerCase().includes(query))
-      .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
-
+    if (!state.me) return;
+    const rawQuery = els.search.value.trim();
+    const query = rawQuery.toLowerCase();
+    const queryName = query.replace(/^@+/, '');
+    const allUsers = [...state.users.values()].filter((u) => u.name !== state.me);
     const groups = [...state.groups.values()]
-      .filter((g) => !query || g.name.toLowerCase().includes(query))
+      .filter((g) => !query || g.name.toLowerCase().includes(queryName))
       .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-
     els.users.textContent = '';
     const activeKey = state.peer ? peerKey(state.peer) : null;
+
+    if (query) {
+      const userMatches = allUsers
+        .filter((u) => {
+          const uname = (u.username || '').toLowerCase();
+          return u.name.toLowerCase().includes(queryName)
+            || (uname && (uname === query || uname.slice(1).includes(queryName)));
+        })
+        .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
+      if (groups.length) {
+        const head = document.createElement('div');
+        head.className = 'list-head';
+        head.textContent = 'Группы';
+        els.users.appendChild(head);
+        for (const g of groups) els.users.appendChild(buildGroupItem(g, activeKey));
+      }
+      if (userMatches.length) {
+        const head = document.createElement('div');
+        head.className = 'list-head';
+        head.textContent = 'Пользователи';
+        els.users.appendChild(head);
+        for (const u of userMatches) els.users.appendChild(buildSearchUserItem(u));
+      }
+      if (!groups.length && !userMatches.length) {
+        const empty = document.createElement('div');
+        empty.className = 'users-empty';
+        empty.textContent = 'Никого не нашли. Проверьте имя или @юзернейм — например @42424242.';
+        els.users.appendChild(empty);
+      }
+      return;
+    }
+
+    const friends = allUsers
+      .filter((u) => isFriend(u))
+      .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
 
     if (groups.length) {
       const head = document.createElement('div');
       head.className = 'list-head';
       head.textContent = 'Группы';
       els.users.appendChild(head);
-      for (const g of groups) {
-        els.users.appendChild(buildGroupItem(g, activeKey));
-      }
+      for (const g of groups) els.users.appendChild(buildGroupItem(g, activeKey));
     }
-
-    if (users.length) {
+    if (friends.length) {
       const head = document.createElement('div');
       head.className = 'list-head';
       head.textContent = 'Друзья';
       els.users.appendChild(head);
-      for (const u of users) {
-        els.users.appendChild(buildUserItem(u, activeKey));
-      }
-    }
-
-    if (!groups.length && !users.length) {
+      for (const u of friends) els.users.appendChild(buildUserItem(u, activeKey));
+    } else {
       const empty = document.createElement('div');
       empty.className = 'users-empty';
-      empty.textContent = query
-        ? 'Никого не нашли.'
-        : 'Пока здесь только вы. Позовите друзей — пусть откроют этот сайт и зарегистрируются, а потом создайте группу кнопкой «+».';
+      empty.textContent = groups.length
+        ? 'Друзей пока нет. Найдите человека по имени или @юзернейму через поиск и добавьте в друзья.'
+        : 'Друзей пока нет. Введите имя или @юзернейм в поиске (например @42424242), откройте профиль и добавьте в друзья.';
       els.users.appendChild(empty);
-      return;
     }
+  }
+
+  function buildSearchUserItem(u) {
+    const item = document.createElement('div');
+    item.className = 'user';
+    const friend = isFriend(u);
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'user-main';
+    main.appendChild(makeAvatar(u.name, !!u.online));
+
+    const meta = document.createElement('div');
+    meta.className = 'user-meta';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'user-name';
+    nameEl.textContent = u.name;
+    const subEl = document.createElement('div');
+    subEl.className = 'user-sub' + (u.online ? ' online' : '');
+    const statusText = u.online ? 'в сети' : 'не в сети';
+    subEl.textContent = u.username ? `${u.username} · ${statusText}` : statusText;
+    meta.append(nameEl, subEl);
+    main.appendChild(meta);
+    main.addEventListener('click', () => {
+      if (isFriend(u)) openChat({ type: 'user', name: u.name });
+      else openProfile(u.name);
+    });
+    item.appendChild(main);
+
+    if (!friend) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'user-add';
+      add.textContent = '+ Добавить';
+      add.title = 'Добавить в друзья';
+      add.addEventListener('click', (e) => {
+        e.stopPropagation();
+        addFriendByUsername(u.username);
+      });
+      item.appendChild(add);
+    } else {
+      const unread = state.unread.get(userKey(u.name)) || 0;
+      if (unread > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+        item.appendChild(badge);
+      }
+    }
+    return item;
   }
 
   function buildUserItem(u, activeKey) {
@@ -1418,7 +1569,7 @@
         markRead(key);
       } else {
         addUnread(key);
-        tone(880, 0.09, 0.04);
+        if (state.soundOn) tone(880, 0.09, 0.04);
       }
       if (state.peer && peerKey(state.peer) === key) renderMessages();
       renderUsers();
@@ -1428,12 +1579,14 @@
   function addUnread(key) {
     state.unread.set(key, (state.unread.get(key) || 0) + 1);
     saveUnread();
+    updateTitleBadge();
   }
 
   function markRead(key) {
     if ((state.unread.get(key) || 0) > 0) {
       state.unread.delete(key);
       saveUnread();
+      updateTitleBadge();
     }
   }
 
@@ -2843,8 +2996,6 @@
   });
 
   // ------------------------------------------------------------------ Темы и оформление
-  const LS_THEME = 'kulebaka_theme';
-  const LS_ACCENT = 'kulebaka_accent';
   const ACCENTS = [
     { id: 'blue', name: 'Синий', a: '#3390ec', b: '#5b82ff' },
     { id: 'green', name: 'Зелёный', a: '#3fa34d', b: '#5cc46b' },
@@ -2908,6 +3059,103 @@
     });
   }
 
+  function applyFontSize(size) {
+    const s = ['s', 'm', 'l'].includes(size) ? size : 'm';
+    state.fontSize = s;
+    document.body.dataset.font = s;
+    try { localStorage.setItem(LS_FONT, s); } catch (e) { /* хранилище недоступно */ }
+    if (els.fontSizeGrid) {
+      els.fontSizeGrid.querySelectorAll('button').forEach((b) => {
+        const on = b.dataset.fontsize === s;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+  }
+
+  function syncNotificationControls() {
+    if (els.setSound) els.setSound.checked = !!state.soundOn;
+    if (els.setBadgeTitle) els.setBadgeTitle.checked = !!state.badgeTitle;
+  }
+
+  if (els.fontSizeGrid) {
+    els.fontSizeGrid.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => applyFontSize(b.dataset.fontsize));
+    });
+  }
+  if (els.setSound) {
+    els.setSound.addEventListener('change', () => {
+      state.soundOn = !!els.setSound.checked;
+      try { localStorage.setItem(LS_SOUND, state.soundOn ? '1' : '0'); } catch (e) { /* ok */ }
+    });
+  }
+  if (els.setBadgeTitle) {
+    els.setBadgeTitle.addEventListener('change', () => {
+      state.badgeTitle = !!els.setBadgeTitle.checked;
+      try { localStorage.setItem(LS_BADGE, state.badgeTitle ? '1' : '0'); } catch (e) { /* ok */ }
+      updateTitleBadge();
+    });
+  }
+
+  function copyText(text, okMessage) {
+    const done = () => showToast(okMessage || 'Скопировано');
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) done(); else showToast('Не удалось скопировать');
+      } catch (e) { showToast('Не удалось скопировать'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function updateAboutStats() {
+    if (!els.aboutStats) return;
+    const friendsCount = [...state.users.values()].filter((u) => isFriend(u)).length;
+    const groupsCount = state.groups.size;
+    els.aboutStats.textContent = `Друзей: ${friendsCount} · Групп: ${groupsCount} · В сети: ${[...state.users.values()].filter((u) => u.online).length}`;
+  }
+
+  function resetAppearanceSettings() {
+    applyTheme('dark', 'blue');
+    applyFontSize('m');
+    state.soundOn = true;
+    state.badgeTitle = true;
+    try {
+      localStorage.setItem(LS_SOUND, '1');
+      localStorage.setItem(LS_BADGE, '1');
+    } catch (e) { /* ok */ }
+    syncNotificationControls();
+    updateTitleBadge();
+    showToast('Настройки оформления сброшены');
+  }
+
+  if (els.profUsernameCopy) {
+    els.profUsernameCopy.addEventListener('click', () => {
+      const uname = (state.meProfile && state.meProfile.username) || els.profUsername.value;
+      if (uname) copyText(uname, 'Юзернейм скопирован');
+    });
+  }
+  if (els.aboutCopy) {
+    els.aboutCopy.addEventListener('click', () => {
+      const uname = (state.meProfile && state.meProfile.username) || els.aboutUsername.value;
+      if (uname) copyText(uname, 'Юзернейм скопирован');
+    });
+  }
+  if (els.aboutReset) {
+    els.aboutReset.addEventListener('click', resetAppearanceSettings);
+  }
+
   // ------------------------------------------------------------------ Профиль (карточка)
   let profileModalName = null;
 
@@ -2928,18 +3176,25 @@
     if (!name || !els.profileModal) return;
     const isMe = name === state.me;
     const p = isMe ? (state.meProfile || {}) : null;
-    const u = isMe ? { online: true, bio: p.bio || '', avatar: p.avatar || '' } : state.users.get(name);
+    const u = isMe
+      ? { online: true, bio: p.bio || '', avatar: p.avatar || '', username: p.username || '' }
+      : state.users.get(name);
     if (!isMe && !u) { closeProfile(); return; }
     paintAvatar(els.profileAvatar, name, u.avatar || '');
     els.profileName.textContent = name;
+    els.profileUsername.textContent = u.username || '';
+    els.profileUsername.hidden = !u.username;
     const online = isMe || !!u.online;
     els.profileStatus.textContent = isMe ? 'это вы' : (online ? 'в сети' : 'не в сети');
     els.profileStatus.classList.toggle('offline', !online);
     const bio = (u.bio || '').trim();
     els.profileBio.textContent = bio || (isMe ? 'Описание не заполнено. Добавьте его в настройках.' : 'Описание не заполнено.');
     els.profileBio.classList.toggle('empty', !bio);
-    els.profileMessage.hidden = isMe;
-    els.profileCall.hidden = isMe;
+    const friend = !isMe && isFriend(u);
+    els.profileAddFriend.hidden = isMe || friend;
+    els.profileMessage.hidden = isMe || !friend;
+    els.profileCall.hidden = isMe || !friend;
+    els.profileRemoveFriend.hidden = isMe || !friend;
     els.profileEdit.hidden = !isMe;
     els.profileCall.disabled = !online;
   }
@@ -2965,6 +3220,17 @@
     openChat({ type: 'user', name });
     setTimeout(() => startCall('audio'), 60);
   });
+  els.profileAddFriend.addEventListener('click', () => {
+    const name = profileModalName;
+    const u = name ? state.users.get(name) : null;
+    if (u && u.username) addFriendByUsername(u.username);
+    else showToast('У пользователя нет юзернейма');
+  });
+  els.profileRemoveFriend.addEventListener('click', () => {
+    const name = profileModalName;
+    const u = name ? state.users.get(name) : null;
+    if (u && u.username) wsSend({ type: 'friend-remove', username: u.username });
+  });
   els.profileEdit.addEventListener('click', () => {
     closeProfile();
     openSettings('profile');
@@ -2975,11 +3241,15 @@
 
   // ------------------------------------------------------------------ Настройки (как в Telegram)
   function fillProfileForm() {
-    const p = state.meProfile || { name: state.me || '', email: '', bio: '', avatar: '' };
+    const p = state.meProfile || { name: state.me || '', username: '', email: '', bio: '', avatar: '' };
     if (els.profName) els.profName.value = p.name || '';
+    if (els.profUsername) els.profUsername.value = p.username || '';
     if (els.profEmail) els.profEmail.value = p.email || '';
     if (els.profBio) els.profBio.value = p.bio || '';
+    if (els.aboutUsername) els.aboutUsername.value = p.username || '';
     updateBioCount();
+    updateAboutStats();
+    syncNotificationControls();
     const preview = state.pendingAvatar !== undefined ? state.pendingAvatar : (p.avatar || '');
     paintAvatar(els.profAvatarPreview, state.me, preview);
     paintAvatar(els.settingsAvatar, state.me, preview);
@@ -2990,21 +3260,29 @@
   }
 
   function setSettingsSection(section) {
-    const sec = ['profile', 'appearance', 'calls'].includes(section) ? section : 'profile';
+    const sec = ['profile', 'appearance', 'notifications', 'security', 'calls', 'about'].includes(section) ? section : 'profile';
     state.settingsSection = sec;
     els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
     els.settingsPanes.forEach((p) => { p.hidden = p.dataset.pane !== sec; });
     if (sec !== 'calls') stopCallTest();
+    if (sec === 'about') updateAboutStats();
+    if (sec === 'appearance') applyFontSize(state.fontSize);
   }
 
   function openSettings(section) {
     if (!state.me) return;
     state.pendingAvatar = undefined;
     if (els.profSavedNote) els.profSavedNote.hidden = true;
+    if (els.pwNote) { els.pwNote.hidden = true; els.pwNote.classList.remove('error'); }
+    if (els.pwOld) els.pwOld.value = '';
+    if (els.pwNew) els.pwNew.value = '';
+    if (els.pwNew2) els.pwNew2.value = '';
     els.settingsMeName.textContent = state.me;
     fillProfileForm();
     setSettingsSection(section || state.settingsSection || 'profile');
     syncThemeControls();
+    applyFontSize(state.fontSize);
+    syncNotificationControls();
     renderCallIceInfo();
     els.settingsModal.hidden = false;
     if (state.settingsSection === 'profile') {
@@ -3064,9 +3342,17 @@
     reader.readAsDataURL(file);
   });
 
+  const NAME_RE_JS = /^[A-Za-zА-Яа-яЁё0-9 _.\-]{2,24}$/;
+
   els.profSave.addEventListener('click', () => {
     if (!state.me) return;
-    const msg = { type: 'profile-update', bio: els.profBio.value };
+    const newName = els.profName.value.trim();
+    if (!NAME_RE_JS.test(newName)) {
+      showToast('Имя: 2–24 символа (буквы, цифры, пробел, _ . -)');
+      return;
+    }
+    els.profName.value = newName;
+    const msg = { type: 'profile-update', name: newName, bio: els.profBio.value };
     if (state.pendingAvatar !== undefined) msg.avatar = state.pendingAvatar;
     if (!wsSend(msg)) { showToast('Нет соединения с сервером'); return; }
     if (els.profSavedNote) els.profSavedNote.hidden = true;
@@ -3075,10 +3361,15 @@
   function onProfileUpdated(msg) {
     if (!msg || !msg.name) return;
     const u = state.users.get(msg.name);
-    if (u) { u.bio = msg.bio || ''; u.avatar = msg.avatar || ''; }
+    if (u) {
+      u.bio = msg.bio || '';
+      u.avatar = msg.avatar || '';
+      if (msg.username) u.username = msg.username;
+    }
     if (msg.name === state.me && state.meProfile) {
       state.meProfile.bio = msg.bio || '';
       state.meProfile.avatar = msg.avatar || '';
+      if (msg.username) state.meProfile.username = msg.username;
       state.pendingAvatar = undefined;
       if (els.settingsModal && !els.settingsModal.hidden) fillProfileForm();
       if (els.profSavedNote) {
@@ -3091,6 +3382,63 @@
     renderUsers();
     renderPeerHeader();
     refreshProfileIfOpen();
+    updateAboutStats();
+  }
+
+  function onNameChanged(msg) {
+    if (!msg || !msg.name) return;
+    if (state.meProfile) state.meProfile.name = msg.name;
+    showToast(`Имя изменено на «${msg.name}»`);
+    closeSettings();
+    setTimeout(() => location.reload(), 700);
+  }
+
+  function onFriendsUpdated(msg) {
+    state.friends = new Set((msg && msg.friends) || []);
+    refreshProfileIfOpen();
+    renderUsers();
+    updateAboutStats();
+  }
+
+  function onPasswordChanged() {
+    if (els.pwOld) els.pwOld.value = '';
+    if (els.pwNew) els.pwNew.value = '';
+    if (els.pwNew2) els.pwNew2.value = '';
+    if (els.pwNote) {
+      els.pwNote.textContent = 'Пароль изменён';
+      els.pwNote.classList.remove('error');
+      els.pwNote.hidden = false;
+    }
+    showToast('Пароль изменён');
+  }
+
+  function onPasswordError(error) {
+    const text = error === 'bad_password' ? 'Неверный текущий пароль' : error === 'weak_password' ? 'Новый пароль — минимум 4 символа' : 'Не удалось сменить пароль';
+    if (els.pwNote) {
+      els.pwNote.textContent = text;
+      els.pwNote.classList.add('error');
+      els.pwNote.hidden = false;
+    }
+    showToast(text);
+  }
+
+  if (els.pwSave) {
+    els.pwSave.addEventListener('click', () => {
+      if (!state.me) return;
+      const oldPassword = els.pwOld.value;
+      const newPassword = els.pwNew.value;
+      if (!oldPassword) { onPasswordError('bad_password'); return; }
+      if (!newPassword || newPassword.length < 4) { onPasswordError('weak_password'); return; }
+      if (newPassword !== els.pwNew2.value) {
+        if (els.pwNote) {
+          els.pwNote.textContent = 'Пароли не совпадают';
+          els.pwNote.classList.add('error');
+          els.pwNote.hidden = false;
+        }
+        return;
+      }
+      if (!wsSend({ type: 'change-password', oldPassword, newPassword })) showToast('Нет соединения с сервером');
+    });
   }
 
   // ------------------------------------------------------------------ Проверка микрофона/камеры в настройках
@@ -3153,10 +3501,15 @@
 
   buildAccentRow();
   try {
+    state.soundOn = localStorage.getItem(LS_SOUND) !== '0';
+    state.badgeTitle = localStorage.getItem(LS_BADGE) !== '0';
+    applyFontSize(localStorage.getItem(LS_FONT) || 'm');
     applyTheme(localStorage.getItem(LS_THEME) || 'dark', localStorage.getItem(LS_ACCENT) || 'blue');
   } catch (e) {
     applyTheme('dark', 'blue');
+    applyFontSize('m');
   }
+  syncNotificationControls();
 
   setBgMode('auth');
   document.addEventListener('pointerdown', resumeBgVideo, { passive: true });
