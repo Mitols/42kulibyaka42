@@ -92,6 +92,40 @@
     btnGSpeaker: $('btn-gspeaker'),
     btnGFullscreen: $('btn-gfullscreen'),
     btnGHangup: $('btn-ghangup'),
+    btnSettings: $('btn-settings'),
+    meRow: $('me-row'),
+    peerOpenProfile: $('peer-open-profile'),
+    profileModal: $('profile-modal'),
+    profileClose: $('profile-close'),
+    profileAvatar: $('profile-avatar'),
+    profileName: $('profile-name'),
+    profileStatus: $('profile-status'),
+    profileBio: $('profile-bio'),
+    profileMessage: $('profile-message'),
+    profileCall: $('profile-call'),
+    profileEdit: $('profile-edit'),
+    settingsModal: $('settings-modal'),
+    settingsClose: $('settings-close'),
+    settingsAvatar: $('settings-avatar'),
+    settingsMeName: $('settings-me-name'),
+    settingsTabs: [...document.querySelectorAll('.settings-tab[data-section]')],
+    settingsPanes: [...document.querySelectorAll('.settings-pane')],
+    profAvatarPreview: $('prof-avatar-preview'),
+    profAvatarBtn: $('prof-avatar-btn'),
+    profAvatarRemove: $('prof-avatar-remove'),
+    profAvatarInput: $('prof-avatar-input'),
+    profName: $('prof-name'),
+    profEmail: $('prof-email'),
+    profBio: $('prof-bio'),
+    profBioCount: $('prof-bio-count'),
+    profSave: $('prof-save'),
+    profSavedNote: $('prof-saved-note'),
+    themeGrid: $('theme-grid'),
+    accentRow: $('accent-row'),
+    btnCallTest: $('btn-call-test'),
+    callTestVideo: $('call-test-video'),
+    callTestStatus: $('call-test-status'),
+    callIceInfo: $('call-ice-info'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -111,7 +145,21 @@
     authStage: 'form', // 'form' | 'code'
     pendingReg: null, // { name, email, password }
     mailMode: 'local',
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    iceServers: [{
+      urls: [
+        'stun:stun.l.google.com:19302',
+        'stun:stun1.l.google.com:19302',
+        'stun:stun2.l.google.com:19302',
+        'stun:stun.cloudflare.com:3478',
+        'stun:stun.sipnet.ru:3478',
+      ],
+    }],
+    meProfile: null,
+    theme: 'dark',
+    accent: 'blue',
+    pendingAvatar: undefined,
+    settingsSection: 'profile',
+    profSavedTimer: null,
     speakerOff: false,
     addTargetGroupId: null,
     call: null,
@@ -192,10 +240,25 @@
     return (String(name || '?').trim()[0] || '?').toUpperCase();
   }
 
-  function paintAvatar(el, name) {
+  function userAvatar(name) {
+    if (!name) return '';
+    if (state.me && name === state.me && state.meProfile && state.meProfile.avatar) return state.meProfile.avatar;
+    const u = state.users.get(name);
+    return (u && u.avatar) || '';
+  }
+
+  function paintAvatar(el, name, avatarOverride) {
+    if (!el) return;
     const clean = String(name || '?').trim();
-    const hue = hashHue(clean);
+    const avatar = avatarOverride !== undefined ? avatarOverride : userAvatar(clean);
     el.textContent = '';
+    if (avatar) {
+      el.classList.add('has-img');
+      el.style.background = `#223154 center / cover no-repeat url("${avatar}")`;
+      return;
+    }
+    el.classList.remove('has-img');
+    const hue = hashHue(clean);
     el.style.background = `linear-gradient(135deg, hsl(${hue} 62% 52%), hsl(${(hue + 42) % 360} 58% 40%))`;
     const span = document.createElement('span');
     span.textContent = initialOf(clean);
@@ -736,10 +799,14 @@
   }
 
   function resetState() {
+    closeProfile();
+    closeSettings();
     if (state.call) { stopCallMedia(state.call); state.call = null; }
     if (state.groupCall) { stopGroupCallMedia(state.groupCall); state.groupCall = null; }
     hideIncoming(false);
     state.me = null;
+    state.meProfile = null;
+    state.pendingAvatar = undefined;
     state.token = null;
     state.ws = null;
     state.peer = null;
@@ -848,6 +915,12 @@
       case 'presence_update':
         onPresence(msg.users);
         break;
+      case 'profile_updated':
+        onProfileUpdated(msg);
+        break;
+      case 'profile_error':
+        showToast(msg.error === 'bad_avatar' ? 'Не удалось сохранить фото — попробуйте другое.' : 'Не удалось сохранить профиль');
+        break;
       case 'history':
         onHistory(msg);
         break;
@@ -936,6 +1009,10 @@
     localStorage.setItem(LS_TOKEN, msg.token);
     state.users = new Map((msg.users || []).map((u) => [u.name, u]));
     state.groups = new Map((msg.groups || []).map((g) => [g.id, g]));
+    state.meProfile = msg.profile
+      ? { name: msg.profile.name || msg.me, email: msg.profile.email || msg.email || '', bio: msg.profile.bio || '', avatar: msg.profile.avatar || '' }
+      : { name: msg.me, email: msg.email || '', bio: '', avatar: '' };
+    state.pendingAvatar = undefined;
     loadUnread();
 
     setAuthBusy(false);
@@ -986,6 +1063,7 @@
     }
     renderUsers();
     renderPeerHeader();
+    refreshProfileIfOpen();
   }
 
   function setConnStatus(text, offline) {
@@ -1293,8 +1371,15 @@
       text.textContent = m.text;
       const meta = document.createElement('div');
       meta.className = 'msg-meta';
-      meta.textContent = fmtTime(m.ts) + (m.pending ? ' · отправляется' : '');
+      if (m.from === state.me) {
+        meta.textContent = fmtTime(m.ts) + (m.pending ? ' · отправляется' : ' · ✓');
+      } else {
+        meta.textContent = fmtTime(m.ts);
+      }
       bubble.append(text, meta);
+      if (peer && peer.type === 'user' && m.from !== state.me) {
+        bubble.prepend(makeAvatar(m.from));
+      }
       box.appendChild(bubble);
     }
     box.scrollTop = box.scrollHeight;
@@ -1714,6 +1799,16 @@
     }
   }
 
+  function armConnectTimeout(call) {
+    clearTimeout(call.connectTimeout);
+    call.connectTimeout = setTimeout(() => {
+      if (state.call === call && call.status !== 'active') {
+        showToast('Не удалось соединиться. Возможно, сеть блокирует соединение — попробуйте ещё раз.', 5000);
+        endCall(true);
+      }
+    }, 20000);
+  }
+
   function updateCallHint(call) {
     const text = call ? mediaHintText(call.hasAudio, call.hasVideo, call.media, false) : '';
     els.callHint.textContent = text;
@@ -1743,7 +1838,7 @@
       els.remoteVideo.play().catch(() => {});
     };
 
-    pc.onconnectionstatechange = () => {
+    const onPcState = () => {
       if (state.call !== call) return;
       const st = pc.connectionState || pc.iceConnectionState;
       if (st === 'connected') {
@@ -1751,6 +1846,7 @@
           call.status = 'active';
           call.startedAt = Date.now();
           clearTimeout(call.timeout);
+          clearTimeout(call.connectTimeout);
           setCallStatus(call);
         }
       } else if (st === 'failed') {
@@ -1761,6 +1857,9 @@
         endCall(true);
       }
     };
+
+    pc.onconnectionstatechange = onPcState;
+    pc.oniceconnectionstatechange = onPcState;
 
     return pc;
   }
@@ -1794,6 +1893,7 @@
 
   function stopCallMedia(call) {
     clearTimeout(call.timeout);
+    clearTimeout(call.connectTimeout);
     clearInterval(call.timerInt);
     if (call.pc) {
       try {
@@ -2004,7 +2104,9 @@
       if (!wsSend({ type: 'call-answer', to: inc.from, callId: call.id, sdp: pc.localDescription })) {
         showToast('Нет соединения с сервером');
         endCall(false);
+        return;
       }
+      armConnectTimeout(call);
     } catch (e) {
       showToast('Не удалось принять звонок');
       endCall(true);
@@ -2020,6 +2122,7 @@
       await call.pc.setRemoteDescription(msg.sdp);
       flushIce(call);
       setCallStatus(call);
+      armConnectTimeout(call);
     } catch (e) {
       showToast('Ошибка соединения');
       endCall(true);
@@ -2739,7 +2842,321 @@
     }
   });
 
+  // ------------------------------------------------------------------ Темы и оформление
+  const LS_THEME = 'kulebaka_theme';
+  const LS_ACCENT = 'kulebaka_accent';
+  const ACCENTS = [
+    { id: 'blue', name: 'Синий', a: '#3390ec', b: '#5b82ff' },
+    { id: 'green', name: 'Зелёный', a: '#3fa34d', b: '#5cc46b' },
+    { id: 'purple', name: 'Фиолетовый', a: '#8774e1', b: '#a066ff' },
+    { id: 'orange', name: 'Оранжевый', a: '#e8862e', b: '#f5a623' },
+    { id: 'pink', name: 'Розовый', a: '#d6538a', b: '#f472b6' },
+    { id: 'red', name: 'Красный', a: '#d64545', b: '#f2595e' },
+  ];
+
+  function syncThemeControls() {
+    if (els.themeGrid) {
+      els.themeGrid.querySelectorAll('.theme-card').forEach((b) => {
+        const on = b.dataset.theme === state.theme;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    if (els.accentRow) {
+      els.accentRow.querySelectorAll('.accent-swatch').forEach((b) => {
+        const on = b.dataset.accent === state.accent;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+  }
+
+  function applyTheme(theme, accentId) {
+    const t = ['dark', 'light', 'glass'].includes(theme) ? theme : 'dark';
+    const acc = ACCENTS.find((x) => x.id === accentId) || ACCENTS[0];
+    state.theme = t;
+    state.accent = acc.id;
+    document.body.dataset.theme = t;
+    document.documentElement.style.setProperty('--accent', acc.a);
+    document.documentElement.style.setProperty('--accent-2', acc.b);
+    try {
+      localStorage.setItem(LS_THEME, t);
+      localStorage.setItem(LS_ACCENT, acc.id);
+    } catch (e) { /* хранилище недоступно */ }
+    syncThemeControls();
+  }
+
+  function buildAccentRow() {
+    if (!els.accentRow) return;
+    els.accentRow.textContent = '';
+    for (const acc of ACCENTS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'accent-swatch';
+      b.dataset.accent = acc.id;
+      b.title = acc.name;
+      b.setAttribute('aria-label', `Цвет акцента: ${acc.name}`);
+      b.style.background = `linear-gradient(135deg, ${acc.a}, ${acc.b})`;
+      b.addEventListener('click', () => applyTheme(state.theme, acc.id));
+      els.accentRow.appendChild(b);
+    }
+  }
+
+  if (els.themeGrid) {
+    els.themeGrid.querySelectorAll('.theme-card').forEach((b) => {
+      b.addEventListener('click', () => applyTheme(b.dataset.theme, state.accent));
+    });
+  }
+
+  // ------------------------------------------------------------------ Профиль (карточка)
+  let profileModalName = null;
+
+  function openProfile(name) {
+    if (!name) return;
+    profileModalName = name;
+    renderProfileModal();
+    els.profileModal.hidden = false;
+  }
+
+  function closeProfile() {
+    if (els.profileModal) els.profileModal.hidden = true;
+    profileModalName = null;
+  }
+
+  function renderProfileModal() {
+    const name = profileModalName;
+    if (!name || !els.profileModal) return;
+    const isMe = name === state.me;
+    const p = isMe ? (state.meProfile || {}) : null;
+    const u = isMe ? { online: true, bio: p.bio || '', avatar: p.avatar || '' } : state.users.get(name);
+    if (!isMe && !u) { closeProfile(); return; }
+    paintAvatar(els.profileAvatar, name, u.avatar || '');
+    els.profileName.textContent = name;
+    const online = isMe || !!u.online;
+    els.profileStatus.textContent = isMe ? 'это вы' : (online ? 'в сети' : 'не в сети');
+    els.profileStatus.classList.toggle('offline', !online);
+    const bio = (u.bio || '').trim();
+    els.profileBio.textContent = bio || (isMe ? 'Описание не заполнено. Добавьте его в настройках.' : 'Описание не заполнено.');
+    els.profileBio.classList.toggle('empty', !bio);
+    els.profileMessage.hidden = isMe;
+    els.profileCall.hidden = isMe;
+    els.profileEdit.hidden = !isMe;
+    els.profileCall.disabled = !online;
+  }
+
+  function refreshProfileIfOpen() {
+    if (els.profileModal && !els.profileModal.hidden) renderProfileModal();
+  }
+
+  els.profileClose.addEventListener('click', closeProfile);
+  els.profileModal.addEventListener('click', (e) => { if (e.target === els.profileModal) closeProfile(); });
+  els.profileMessage.addEventListener('click', () => {
+    const name = profileModalName;
+    if (!name) return;
+    closeProfile();
+    openChat({ type: 'user', name });
+  });
+  els.profileCall.addEventListener('click', () => {
+    const name = profileModalName;
+    if (!name) return;
+    const u = state.users.get(name);
+    if (!u || !u.online) { showToast(`${name} сейчас не в сети`); return; }
+    closeProfile();
+    openChat({ type: 'user', name });
+    setTimeout(() => startCall('audio'), 60);
+  });
+  els.profileEdit.addEventListener('click', () => {
+    closeProfile();
+    openSettings('profile');
+  });
+  els.peerOpenProfile.addEventListener('click', () => {
+    if (state.peer && state.peer.type === 'user') openProfile(state.peer.name);
+  });
+
+  // ------------------------------------------------------------------ Настройки (как в Telegram)
+  function fillProfileForm() {
+    const p = state.meProfile || { name: state.me || '', email: '', bio: '', avatar: '' };
+    if (els.profName) els.profName.value = p.name || '';
+    if (els.profEmail) els.profEmail.value = p.email || '';
+    if (els.profBio) els.profBio.value = p.bio || '';
+    updateBioCount();
+    const preview = state.pendingAvatar !== undefined ? state.pendingAvatar : (p.avatar || '');
+    paintAvatar(els.profAvatarPreview, state.me, preview);
+    paintAvatar(els.settingsAvatar, state.me, preview);
+  }
+
+  function updateBioCount() {
+    if (els.profBioCount && els.profBio) els.profBioCount.textContent = String(els.profBio.value.length);
+  }
+
+  function setSettingsSection(section) {
+    const sec = ['profile', 'appearance', 'calls'].includes(section) ? section : 'profile';
+    state.settingsSection = sec;
+    els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
+    els.settingsPanes.forEach((p) => { p.hidden = p.dataset.pane !== sec; });
+    if (sec !== 'calls') stopCallTest();
+  }
+
+  function openSettings(section) {
+    if (!state.me) return;
+    state.pendingAvatar = undefined;
+    if (els.profSavedNote) els.profSavedNote.hidden = true;
+    els.settingsMeName.textContent = state.me;
+    fillProfileForm();
+    setSettingsSection(section || state.settingsSection || 'profile');
+    syncThemeControls();
+    renderCallIceInfo();
+    els.settingsModal.hidden = false;
+    if (state.settingsSection === 'profile') {
+      paintAvatar(els.settingsAvatar, state.me);
+    }
+  }
+
+  function closeSettings() {
+    if (els.settingsModal) els.settingsModal.hidden = true;
+    stopCallTest();
+  }
+
+  els.settingsTabs.forEach((t) => t.addEventListener('click', () => setSettingsSection(t.dataset.section)));
+  els.settingsClose.addEventListener('click', closeSettings);
+  els.settingsModal.addEventListener('click', (e) => { if (e.target === els.settingsModal) closeSettings(); });
+  els.btnSettings.addEventListener('click', () => openSettings('profile'));
+  els.meRow.addEventListener('click', () => openSettings('profile'));
+  els.profileAvatar.addEventListener('click', () => { if (profileModalName === state.me) openSettings('profile'); });
+
+  els.profBio.addEventListener('input', updateBioCount);
+
+  els.profAvatarBtn.addEventListener('click', () => { els.profAvatarInput.value = ''; els.profAvatarInput.click(); });
+  els.profAvatarRemove.addEventListener('click', () => {
+    state.pendingAvatar = '';
+    paintAvatar(els.profAvatarPreview, state.me, '');
+    paintAvatar(els.settingsAvatar, state.me, '');
+  });
+  els.profAvatarInput.addEventListener('change', () => {
+    const file = els.profAvatarInput.files && els.profAvatarInput.files[0];
+    els.profAvatarInput.value = '';
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { showToast('Выберите картинку'); return; }
+    if (file.size > 10 * 1024 * 1024) { showToast('Файл слишком большой (до 10 МБ)'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 160;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+          const sx = ((img.naturalWidth || img.width) - side) / 2;
+          const sy = ((img.naturalHeight || img.height) - side) / 2;
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          state.pendingAvatar = canvas.toDataURL('image/jpeg', 0.82);
+          paintAvatar(els.profAvatarPreview, state.me, state.pendingAvatar);
+          paintAvatar(els.settingsAvatar, state.me, state.pendingAvatar);
+        } catch (e) { showToast('Не удалось обработать фото'); }
+      };
+      img.onerror = () => showToast('Не удалось открыть картинку');
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => showToast('Не удалось прочитать файл');
+    reader.readAsDataURL(file);
+  });
+
+  els.profSave.addEventListener('click', () => {
+    if (!state.me) return;
+    const msg = { type: 'profile-update', bio: els.profBio.value };
+    if (state.pendingAvatar !== undefined) msg.avatar = state.pendingAvatar;
+    if (!wsSend(msg)) { showToast('Нет соединения с сервером'); return; }
+    if (els.profSavedNote) els.profSavedNote.hidden = true;
+  });
+
+  function onProfileUpdated(msg) {
+    if (!msg || !msg.name) return;
+    const u = state.users.get(msg.name);
+    if (u) { u.bio = msg.bio || ''; u.avatar = msg.avatar || ''; }
+    if (msg.name === state.me && state.meProfile) {
+      state.meProfile.bio = msg.bio || '';
+      state.meProfile.avatar = msg.avatar || '';
+      state.pendingAvatar = undefined;
+      if (els.settingsModal && !els.settingsModal.hidden) fillProfileForm();
+      if (els.profSavedNote) {
+        els.profSavedNote.hidden = false;
+        clearTimeout(state.profSavedTimer);
+        state.profSavedTimer = setTimeout(() => { els.profSavedNote.hidden = true; }, 2000);
+      }
+    }
+    paintAvatar(els.meAvatar, state.me);
+    renderUsers();
+    renderPeerHeader();
+    refreshProfileIfOpen();
+  }
+
+  // ------------------------------------------------------------------ Проверка микрофона/камеры в настройках
+  let callTestStream = null;
+
+  function stopCallTest() {
+    if (callTestStream) {
+      try { callTestStream.getTracks().forEach((t) => t.stop()); } catch (e) { /* уже остановлены */ }
+      callTestStream = null;
+    }
+    if (els.callTestVideo) {
+      els.callTestVideo.srcObject = null;
+      els.callTestVideo.hidden = true;
+    }
+  }
+
+  function renderCallIceInfo() {
+    if (!els.callIceInfo) return;
+    const urls = (state.iceServers || []).flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls])).filter(Boolean);
+    els.callIceInfo.textContent = urls.length ? urls.join(', ') : 'не заданы';
+  }
+
+  async function runCallTest() {
+    stopCallTest();
+    els.callTestStatus.hidden = false;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      els.callTestStatus.textContent = 'Браузер не поддерживает доступ к камере и микрофону.';
+      return;
+    }
+    els.callTestStatus.textContent = 'Запрашиваю доступ…';
+    try {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      } catch (e) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      callTestStream = stream;
+      const hasAudio = stream.getAudioTracks().length > 0;
+      const hasVideo = stream.getVideoTracks().length > 0;
+      els.callTestVideo.srcObject = stream;
+      els.callTestVideo.muted = true;
+      els.callTestVideo.hidden = !hasVideo;
+      if (hasVideo) els.callTestVideo.play().catch(() => {});
+      els.callTestStatus.textContent = `Микрофон: ${hasAudio ? 'доступен' : 'нет'} · Камера: ${hasVideo ? 'доступна' : 'нет'}`;
+    } catch (e) {
+      els.callTestStatus.textContent = 'Доступ к микрофону и камере запрещён или устройства не найдены. Звонок возможен в режиме слушателя.';
+    }
+  }
+
+  els.btnCallTest.addEventListener('click', runCallTest);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (els.profileModal && !els.profileModal.hidden) { closeProfile(); return; }
+    if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
+  });
+
   // ------------------------------------------------------------------ Старт
+
+  buildAccentRow();
+  try {
+    applyTheme(localStorage.getItem(LS_THEME) || 'dark', localStorage.getItem(LS_ACCENT) || 'blue');
+  } catch (e) {
+    applyTheme('dark', 'blue');
+  }
 
   setBgMode('auth');
   document.addEventListener('pointerdown', resumeBgVideo, { passive: true });
@@ -2749,6 +3166,7 @@
   startMascot();
   setAuthMode('login');
   loadConfig().then(() => {
+    renderCallIceInfo();
     const saved = localStorage.getItem(LS_TOKEN);
     if (saved) {
       state.token = saved;

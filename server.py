@@ -35,6 +35,9 @@ MAX_HISTORY = 300
 MAX_STORED_MESSAGES = 5000
 MAX_TEXT = 4000
 MAX_GROUP_NAME = 40
+MAX_BIO = 200
+MAX_AVATAR_LEN = 120_000
+AVATAR_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$")
 MIN_PASSWORD = 4
 MAX_PASSWORD = 128
 NAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё0-9 _.\-]{2,24}$")
@@ -703,7 +706,12 @@ group_calls = {}  # (groupId, callId) -> {"joined": set(), "invited": set(), "me
 
 def public_users():
     users = [
-        {"name": entry["name"], "online": entry["name"] in connections}
+        {
+            "name": entry["name"],
+            "online": entry["name"] in connections,
+            "bio": entry.get("bio", ""),
+            "avatar": entry.get("avatar", ""),
+        }
         for entry in db["users"].values()
     ]
     users.sort(key=lambda u: (not u["online"], u["name"].casefold()))
@@ -765,6 +773,12 @@ async def send_welcome(ws, entry):
             "me": entry["name"],
             "email": entry.get("email", ""),
             "token": entry["token"],
+            "profile": {
+                "name": entry["name"],
+                "email": entry.get("email", ""),
+                "bio": entry.get("bio", ""),
+                "avatar": entry.get("avatar", ""),
+            },
             "users": public_users(),
             "groups": public_groups(),
         },
@@ -1340,12 +1354,48 @@ async def handle_call(ws, me, msg):
         await send_json(target_ws, {**msg, "from": me, "to": to})
 
 
+async def handle_profile_update(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    changed = False
+    if "avatar" in msg:
+        avatar = str(msg.get("avatar") or "").strip()
+        if avatar == "":
+            entry["avatar"] = ""
+            changed = True
+        elif len(avatar) <= MAX_AVATAR_LEN and AVATAR_RE.match(avatar):
+            entry["avatar"] = avatar
+            changed = True
+        else:
+            await send_json(ws, {"type": "profile_error", "error": "bad_avatar"})
+            return
+    if "bio" in msg:
+        bio = str(msg.get("bio") or "").replace("\r\n", "\n").replace("\r", "\n").strip()[:MAX_BIO]
+        if bio != entry.get("bio", ""):
+            entry["bio"] = bio
+            changed = True
+    payload = {
+        "type": "profile_updated",
+        "name": entry["name"],
+        "bio": entry.get("bio", ""),
+        "avatar": entry.get("avatar", ""),
+    }
+    if not changed:
+        await send_json(ws, payload)
+        return
+    save_db()
+    await broadcast_users(payload)
+
+
 async def handle_message(ws, me, msg):
     kind = msg.get("type")
     if kind in ("message", "history", "typing"):
         await handle_chat(ws, me, msg)
     elif kind in ("group-create", "group-add", "group-leave"):
         await handle_group(ws, me, msg)
+    elif kind == "profile-update":
+        await handle_profile_update(ws, me, msg)
     elif kind in CALL_SIGNALS:
         await handle_call(ws, me, msg)
 
@@ -1407,7 +1457,11 @@ async def handle(ws):
 
 
 def ice_servers():
-    stun = os.environ.get("STUN_URL", "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302")
+    stun = os.environ.get(
+        "STUN_URL",
+        "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302,"
+        "stun:stun.cloudflare.com:3478,stun:stun.sipnet.ru:3478,stun:stun.sipnet.ru:3479",
+    )
     servers = [{"urls": [u.strip() for u in stun.split(",") if u.strip()]}]
     turn = os.environ.get("TURN_URL", "")
     if turn:
