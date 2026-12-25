@@ -143,6 +143,27 @@
     callTestVideo: $('call-test-video'),
     callTestStatus: $('call-test-status'),
     callIceInfo: $('call-ice-info'),
+    chessSetup: $('chess-setup'),
+    chessPlay: $('chess-play'),
+    chessBotLevel: $('chess-bot-level'),
+    chessBotStart: $('chess-bot-start'),
+    chessFriends: $('chess-friends'),
+    chessInvites: $('chess-invites'),
+    chessGames: $('chess-games'),
+    chessBack: $('chess-back'),
+    chessTitle: $('chess-title'),
+    chessStatus: $('chess-status'),
+    chessBoard: $('chess-board'),
+    chessPromo: $('chess-promo'),
+    chessPromoCard: $('chess-promo-card'),
+    chessResign: $('chess-resign'),
+    chessDraw: $('chess-draw'),
+    chessRematch: $('chess-rematch'),
+    chessDrawOffer: $('chess-draw-offer'),
+    chessDrawOfferText: $('chess-draw-offer-text'),
+    chessDrawAccept: $('chess-draw-accept'),
+    chessDrawDecline: $('chess-draw-decline'),
+    chessMoves: $('chess-moves'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -178,6 +199,9 @@
     }],
     meProfile: null,
     friends: new Set(),
+    chess: null,
+    chessGames: new Map(),
+    chessBotLevel: 'medium',
     theme: 'dark',
     accent: 'blue',
     fontSize: 'm',
@@ -848,6 +872,8 @@
     state.messages.clear();
     state.unread.clear();
     state.friends = new Set();
+    state.chess = null;
+    state.chessGames = new Map();
     state.typing = null;
   }
 
@@ -1054,6 +1080,48 @@
       case 'group_call_error':
         showToast('Не удалось войти в звонок');
         break;
+      case 'chess_game':
+        onChessGame(msg);
+        break;
+      case 'chess_invite':
+        onChessInvite(msg);
+        break;
+      case 'chess_invite_declined':
+        state.chessGames.delete(msg.gameId);
+        showToast(`${msg.by || 'Друг'} отклонил(а) приглашение в шахматы`);
+        renderChessIfOpen();
+        break;
+      case 'chess_invite_cancelled':
+        state.chessGames.delete(msg.gameId);
+        showToast(`${msg.by || 'Друг'} отменил(а) приглашение в шахматы`);
+        renderChessIfOpen();
+        break;
+      case 'chess_move':
+        onChessMove(msg);
+        break;
+      case 'chess_over':
+        onChessOver(msg);
+        break;
+      case 'chess_draw_offer':
+        onChessDrawOffer(msg);
+        break;
+      case 'chess_draw_offered':
+        if (state.chess && state.chess.gameId === msg.gameId) {
+          state.chess.drawOffer = 'me';
+          renderChessIfOpen();
+        }
+        showToast('Предложение ничьей отправлено');
+        break;
+      case 'chess_draw_declined':
+        if (state.chess && state.chess.gameId === msg.gameId) {
+          state.chess.drawOffer = null;
+          renderChessIfOpen();
+        }
+        showToast(`${msg.by || 'Соперник'} отклонил(а) ничью`);
+        break;
+      case 'chess_error':
+        showToast(CHESS_ERRORS[msg.error] || 'Не удалось выполнить действие');
+        break;
       default:
         break;
     }
@@ -1071,6 +1139,7 @@
       : { name: msg.me, username: '', email: msg.email || '', bio: '', avatar: '' };
     state.pendingAvatar = undefined;
     state.friends = new Set(msg.friends || []);
+    state.chessGames = new Map((msg.chessGames || []).map((g) => [g.id, g]));
     loadUnread();
     updateTitleBadge();
 
@@ -1093,6 +1162,7 @@
       els.chatEmpty.hidden = false;
     }
     renderUsers();
+    renderChessIfOpen();
   }
 
   function loadUnread() {
@@ -3260,13 +3330,14 @@
   }
 
   function setSettingsSection(section) {
-    const sec = ['profile', 'appearance', 'notifications', 'security', 'calls', 'about'].includes(section) ? section : 'profile';
+    const sec = ['profile', 'appearance', 'notifications', 'security', 'calls', 'chess', 'about'].includes(section) ? section : 'profile';
     state.settingsSection = sec;
     els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
     els.settingsPanes.forEach((p) => { p.hidden = p.dataset.pane !== sec; });
     if (sec !== 'calls') stopCallTest();
     if (sec === 'about') updateAboutStats();
     if (sec === 'appearance') applyFontSize(state.fontSize);
+    if (sec === 'chess') renderChessPane();
   }
 
   function openSettings(section) {
@@ -3284,6 +3355,7 @@
     applyFontSize(state.fontSize);
     syncNotificationControls();
     renderCallIceInfo();
+    renderChessPane();
     els.settingsModal.hidden = false;
     if (state.settingsSection === 'profile') {
       paintAvatar(els.settingsAvatar, state.me);
@@ -3440,6 +3512,748 @@
       if (!wsSend({ type: 'change-password', oldPassword, newPassword })) showToast('Нет соединения с сервером');
     });
   }
+
+  // ------------------------------------------------------------------ Шахматы
+  const Chess = window.KulebakaChess;
+  const CHESS_GLYPHS = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+  const CHESS_PROMO_NAMES = { q: 'Ферзь', r: 'Ладья', b: 'Слон', n: 'Конь' };
+  const CHESS_LEVELS = { easy: 'Лёгкий', medium: 'Средний', hard: 'Сложный' };
+  const CHESS_REASONS = {
+    checkmate: 'мат',
+    stalemate: 'пат',
+    fifty: 'правило 50 ходов',
+    material: 'недостаточно материала',
+    resign: 'сдача',
+    agreement: 'по согласию сторон',
+  };
+  const CHESS_ERRORS = {
+    not_found: 'Партия не найдена',
+    self: 'Нельзя пригласить самого себя',
+    not_friend: 'Приглашать в шахматы можно только друзей',
+    not_invited: 'Это приглашение не для вас',
+    not_active: 'Партия уже завершена',
+    not_player: 'Вы не участник этой партии',
+    not_your_turn: 'Сейчас ход соперника',
+    bad_move: 'Такой ход невозможен',
+    no_offer: 'Соперник не предлагал ничью',
+  };
+
+  function chessSettingsOpen() {
+    return !!(els.settingsModal && !els.settingsModal.hidden && state.settingsSection === 'chess');
+  }
+
+  function renderChessIfOpen() {
+    if (chessSettingsOpen()) renderChessPane();
+    else if (state.chess && state.chess.mode === 'bot') { /* фоновая партия не требует отрисовки */ }
+  }
+
+  function renderChessPane() {
+    if (!els.chessSetup || !els.chessPlay || !Chess) return;
+    const playing = !!state.chess;
+    els.chessSetup.hidden = playing;
+    els.chessPlay.hidden = !playing;
+    if (els.chessBotLevel) {
+      els.chessBotLevel.querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.level === state.chessBotLevel);
+      });
+    }
+    if (playing) renderChessPlay();
+    else renderChessSetup();
+  }
+
+  function renderChessSetup() {
+    renderChessFriends();
+    renderChessInvites();
+    renderChessGames();
+  }
+
+  function chessRow(avatarName, online, nameText, subText) {
+    const row = document.createElement('div');
+    row.className = 'chess-row';
+    row.appendChild(makeAvatar(avatarName, !!online));
+    const meta = document.createElement('div');
+    meta.className = 'chess-row-meta';
+    const n = document.createElement('div');
+    n.className = 'chess-row-name';
+    n.textContent = nameText;
+    const s = document.createElement('div');
+    s.className = 'chess-row-sub';
+    s.textContent = subText;
+    meta.append(n, s);
+    row.appendChild(meta);
+    return row;
+  }
+
+  function renderChessFriends() {
+    if (!els.chessFriends) return;
+    els.chessFriends.textContent = '';
+    const friends = [...state.users.values()]
+      .filter((u) => isFriend(u))
+      .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
+    if (!friends.length) {
+      const empty = document.createElement('div');
+      empty.className = 'chess-empty';
+      empty.textContent = 'Друзей пока нет. Найдите друга по имени или @юзернейму в поиске чата, добавьте в друзья — и приглашайте его в шахматы.';
+      els.chessFriends.appendChild(empty);
+      return;
+    }
+    for (const u of friends) {
+      const row = chessRow(u.name, u.online, u.name, `${u.username || ''}${u.username ? ' · ' : ''}${u.online ? 'в сети' : 'не в сети'}`);
+      const select = document.createElement('select');
+      select.className = 'chess-color-select';
+      select.title = 'Каким цветом вы играете';
+      [['random', 'Случайно'], ['w', 'Я белыми'], ['b', 'Я чёрными']].forEach(([val, label]) => {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = label;
+        select.appendChild(opt);
+      });
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn primary';
+      btn.textContent = 'Пригласить';
+      btn.addEventListener('click', () => {
+        if (!u.username) { showToast('У пользователя нет юзернейма'); return; }
+        if (!wsSend({ type: 'chess-invite', username: u.username, color: select.value })) {
+          showToast('Нет соединения с сервером');
+          return;
+        }
+        btn.disabled = true;
+        setTimeout(() => { btn.disabled = false; }, 1200);
+      });
+      row.append(select, btn);
+      els.chessFriends.appendChild(row);
+    }
+  }
+
+  function renderChessInvites() {
+    if (!els.chessInvites) return;
+    els.chessInvites.textContent = '';
+    const invites = [...state.chessGames.values()]
+      .filter((g) => g.status === 'waiting' && g.inviteTo === state.me)
+      .sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    if (!invites.length) {
+      const empty = document.createElement('div');
+      empty.className = 'chess-empty';
+      empty.textContent = 'Входящих приглашений нет.';
+      els.chessInvites.appendChild(empty);
+      return;
+    }
+    for (const g of invites) {
+      const myColor = g.white === state.me ? 'w' : 'b';
+      const from = g.inviter || (g.white === state.me ? g.black : g.white);
+      const row = chessRow(from, true, `${from} приглашает в шахматы`, `Вы играете ${myColor === 'w' ? 'белыми' : 'чёрными'}`);
+      const btns = document.createElement('div');
+      btns.className = 'chess-row-btns';
+      const accept = document.createElement('button');
+      accept.type = 'button';
+      accept.className = 'btn primary';
+      accept.textContent = 'Принять';
+      accept.addEventListener('click', () => {
+        if (!wsSend({ type: 'chess-accept', gameId: g.id })) showToast('Нет соединения с сервером');
+      });
+      const decline = document.createElement('button');
+      decline.type = 'button';
+      decline.className = 'btn';
+      decline.textContent = 'Отклонить';
+      decline.addEventListener('click', () => {
+        if (!wsSend({ type: 'chess-decline', gameId: g.id })) { showToast('Нет соединения с сервером'); return; }
+        state.chessGames.delete(g.id);
+        renderChessIfOpen();
+      });
+      btns.append(accept, decline);
+      row.appendChild(btns);
+      els.chessInvites.appendChild(row);
+    }
+  }
+
+  function renderChessGames() {
+    if (!els.chessGames) return;
+    els.chessGames.textContent = '';
+    const mine = [...state.chessGames.values()]
+      .filter((g) => g.white === state.me || g.black === state.me)
+      .filter((g) => !(g.status === 'waiting' && g.inviteTo === state.me))
+      .sort((a, b) => (b.updated || 0) - (a.updated || 0))
+      .slice(0, 8);
+    if (!mine.length) {
+      const empty = document.createElement('div');
+      empty.className = 'chess-empty';
+      empty.textContent = 'Партий с друзьями пока нет.';
+      els.chessGames.appendChild(empty);
+      return;
+    }
+    for (const g of mine) {
+      const myColor = g.white === state.me ? 'w' : 'b';
+      const opp = g.white === state.me ? g.black : g.white;
+      let sub = '';
+      if (g.status === 'waiting') sub = 'приглашение отправлено — ждём ответа';
+      else if (g.status === 'active') sub = `партия идёт · ${g.turn === myColor ? 'ваш ход' : 'ход соперника'}`;
+      else {
+        const reason = (g.result && CHESS_REASONS[g.result.reason]) || '';
+        if (g.result && g.result.winner === myColor) sub = `вы победили${reason ? ' — ' + reason : ''}`;
+        else if (g.result && g.result.winner) sub = `вы проиграли${reason ? ' — ' + reason : ''}`;
+        else sub = `ничья${reason ? ' — ' + reason : ''}`;
+      }
+      const row = chessRow(opp, false, `Партия с ${opp}`, `${sub} · вы ${myColor === 'w' ? 'белыми' : 'чёрными'}`);
+      const btns = document.createElement('div');
+      btns.className = 'chess-row-btns';
+      if (g.status === 'active') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn primary';
+        btn.textContent = 'Продолжить';
+        btn.addEventListener('click', () => startChessFriend(g));
+        btns.appendChild(btn);
+      } else if (g.status === 'waiting') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        btn.textContent = 'Отменить';
+        btn.addEventListener('click', () => {
+          if (!wsSend({ type: 'chess-cancel', gameId: g.id })) { showToast('Нет соединения с сервером'); return; }
+          state.chessGames.delete(g.id);
+          renderChessIfOpen();
+        });
+        btns.appendChild(btn);
+      }
+      if (btns.childNodes.length) row.appendChild(btns);
+      els.chessGames.appendChild(row);
+    }
+  }
+
+  function startChessBot(level) {
+    if (!Chess) { showToast('Шахматный движок не загрузился'); return; }
+    const lvl = ['easy', 'medium', 'hard'].includes(level) ? level : state.chessBotLevel;
+    state.chessBotLevel = lvl;
+    try { localStorage.setItem('kulebaka_chess_level', lvl); } catch (e) { /* ok */ }
+    state.chess = {
+      mode: 'bot',
+      level: lvl,
+      color: 'w',
+      gameId: null,
+      opponent: 'Бот',
+      state: Chess.initialState(),
+      history: [],
+      lastMove: null,
+      over: false,
+      reason: '',
+      winner: null,
+      selected: null,
+      legal: [],
+      pendingPromotion: null,
+      thinking: false,
+      drawOffer: null,
+    };
+    renderChessIfOpen();
+  }
+
+  function startChessFriend(game) {
+    if (!Chess || !game) return;
+    const myColor = game.white === state.me ? 'w' : 'b';
+    const opp = game.white === state.me ? game.black : game.white;
+    const moves = Array.isArray(game.moves) ? game.moves : [];
+    const last = moves.length ? moves[moves.length - 1] : null;
+    state.chess = {
+      mode: 'friend',
+      color: myColor,
+      opponent: opp,
+      gameId: game.id,
+      state: Chess.parseFEN(game.fen || Chess.START_FEN),
+      history: moves.map((m) => ({ san: m.san || '', move: m })),
+      lastMove: last ? { from: last.from, to: last.to } : null,
+      over: game.status === 'over',
+      reason: (game.result && game.result.reason) || '',
+      winner: game.result ? game.result.winner : null,
+      selected: null,
+      legal: [],
+      pendingPromotion: null,
+      thinking: false,
+      drawOffer: game.drawOffer === state.me ? 'me' : (game.drawOffer ? 'opp' : null),
+    };
+    renderChessIfOpen();
+  }
+
+  function syncChessFriend(game, record) {
+    if (!Chess || !game || !record) return;
+    const moves = Array.isArray(record.moves) ? record.moves : [];
+    const last = moves.length ? moves[moves.length - 1] : null;
+    game.state = Chess.parseFEN(record.fen || Chess.START_FEN);
+    game.history = moves.map((m) => ({ san: m.san || '', move: m }));
+    game.lastMove = last ? { from: last.from, to: last.to } : null;
+    game.selected = null;
+    game.legal = [];
+    game.pendingPromotion = null;
+    game.over = record.status === 'over';
+    game.reason = (record.result && record.result.reason) || '';
+    game.winner = record.result ? record.result.winner : null;
+    game.drawOffer = record.drawOffer === state.me ? 'me' : (record.drawOffer ? 'opp' : null);
+  }
+
+  function onChessGame(msg) {
+    const game = msg && msg.game;
+    if (!game || !game.id) return;
+    state.chessGames.set(game.id, game);
+    const me = state.me;
+    const mine = game.white === me || game.black === me;
+    const opp = game.white === me ? game.black : game.white;
+    if (mine && game.status === 'active') {
+      if (!state.chess) {
+        startChessFriend(game);
+        showToast(`Партия с ${opp} началась — ваш ход`);
+      } else if (state.chess.mode === 'friend' && state.chess.gameId === game.id) {
+        syncChessFriend(state.chess, game);
+      } else {
+        showToast(`Партия с ${opp} началась. Откройте её в настройках → Шахматы`, 4200);
+      }
+    } else if (mine && game.status === 'waiting' && game.inviteTo === me) {
+      showToast(`${game.inviter || opp} приглашает в шахматы`, 4200);
+    }
+    renderChessIfOpen();
+  }
+
+  function onChessInvite(msg) {
+    const game = msg && msg.game;
+    if (!game || !game.id) return;
+    state.chessGames.set(game.id, game);
+    showToast(`${msg.from || game.inviter || 'Друг'} приглашает в шахматы — откройте Настройки → Шахматы`, 4200);
+    renderChessIfOpen();
+  }
+
+  function updateChessGameFromMove(msg) {
+    const gg = state.chessGames.get(msg.gameId);
+    if (!gg) return;
+    const mv = msg.move;
+    if (mv) {
+      gg.moves = Array.isArray(gg.moves) ? gg.moves : [];
+      const last = gg.moves[gg.moves.length - 1];
+      if (!last || last.from !== mv.from || last.to !== mv.to || last.san !== mv.san || (last.promotion || null) !== (mv.promotion || null)) {
+        gg.moves.push(mv);
+      }
+    }
+    if (msg.fen) gg.fen = msg.fen;
+    if (msg.turn) gg.turn = msg.turn;
+    if (msg.status === 'over') { gg.status = 'over'; gg.result = msg.result || gg.result; }
+    gg.updated = Math.floor(Date.now() / 1000);
+  }
+
+  function onChessMove(msg) {
+    updateChessGameFromMove(msg);
+    if (msg.ack && msg.by === state.me) return;
+    const g = state.chess;
+    if (!g || g.mode !== 'friend' || g.gameId !== msg.gameId) {
+      showToast(`${msg.by || 'Соперник'} сделал(а) ход в шахматах`, 3500);
+      renderChessIfOpen();
+      return;
+    }
+    applyRemoteChessMove(g, msg);
+  }
+
+  function applyRemoteChessMove(g, msg) {
+    const mv = msg.move || {};
+    let next = g.state;
+    const legal = Chess.generateLegalMoves(next);
+    const promo = mv.promotion ? String(mv.promotion).toUpperCase() : null;
+    const match = legal.find((m) => m.from === mv.from && m.to === mv.to && (m.promotion || null) === promo);
+    if (match) next = Chess.makeMove(next, match);
+    else if (msg.fen) next = Chess.parseFEN(msg.fen);
+    else return;
+    g.state = next;
+    g.history.push({ san: mv.san || '', move: mv });
+    g.lastMove = { from: mv.from, to: mv.to };
+    g.selected = null;
+    g.legal = [];
+    g.pendingPromotion = null;
+    g.drawOffer = null;
+    if (msg.status === 'over' || msg.result) {
+      g.over = true;
+      g.reason = (msg.result && msg.result.reason) || '';
+      g.winner = msg.result ? msg.result.winner : null;
+    } else {
+      const st = Chess.gameStatus(next);
+      if (st.over) { g.over = true; g.reason = st.reason; g.winner = st.winner; }
+    }
+    renderChessIfOpen();
+  }
+
+  function onChessOver(msg) {
+    const gg = state.chessGames.get(msg.gameId);
+    if (gg) {
+      gg.status = 'over';
+      gg.result = msg.result || gg.result;
+    }
+    const g = state.chess;
+    if (g && g.mode === 'friend' && g.gameId === msg.gameId) {
+      g.over = true;
+      g.reason = (msg.result && msg.result.reason) || '';
+      g.winner = msg.result ? msg.result.winner : null;
+      g.drawOffer = null;
+      g.selected = null;
+      g.legal = [];
+      renderChessIfOpen();
+    }
+  }
+
+  function onChessDrawOffer(msg) {
+    const g = state.chess;
+    if (g && g.mode === 'friend' && g.gameId === msg.gameId) {
+      g.drawOffer = 'opp';
+      renderChessIfOpen();
+    }
+    showToast(`${msg.from || 'Соперник'} предлагает ничью в шахматах`, 4200);
+  }
+
+  function commitChessMove(g, move) {
+    if (!Chess || !g || g.over || !move) return;
+    const san = Chess.toSAN(g.state, move);
+    const next = Chess.makeMove(g.state, move);
+    if (!next) return;
+    g.state = next;
+    g.history.push({ san, move });
+    g.lastMove = { from: move.from, to: move.to };
+    g.selected = null;
+    g.legal = [];
+    g.pendingPromotion = null;
+    const st = Chess.gameStatus(next);
+    if (st.over) {
+      g.over = true;
+      g.reason = st.reason;
+      g.winner = st.winner;
+    }
+    if (g.mode === 'friend') {
+      const gg = state.chessGames.get(g.gameId);
+      if (gg) {
+        gg.moves = Array.isArray(gg.moves) ? gg.moves : [];
+        gg.moves.push({ from: move.from, to: move.to, promotion: move.promotion ? move.promotion.toLowerCase() : null, san, by: state.me });
+        gg.fen = Chess.toFEN(next);
+        gg.turn = next.turn;
+        if (st.over) { gg.status = 'over'; gg.result = { winner: st.winner, reason: st.reason }; }
+        gg.updated = Math.floor(Date.now() / 1000);
+      }
+      if (!wsSend({
+        type: 'chess-move',
+        gameId: g.gameId,
+        from: move.from,
+        to: move.to,
+        promotion: move.promotion ? move.promotion.toLowerCase() : null,
+        san,
+        fen: Chess.toFEN(next),
+        over: st.over ? { over: true, reason: st.reason, winner: st.winner } : null,
+      })) {
+        showToast('Нет соединения с сервером — ход не отправлен');
+      }
+    }
+    if (!g.over && g.mode === 'bot') scheduleChessBot(g);
+    renderChessIfOpen();
+  }
+
+  function scheduleChessBot(g) {
+    if (!Chess || !g || g.mode !== 'bot' || g.over) return;
+    if (g.state.turn === g.color) return;
+    g.thinking = true;
+    renderChessIfOpen();
+    setTimeout(() => {
+      if (state.chess !== g) return;
+      let mv = null;
+      try { mv = Chess.chooseBotMove(g.state, g.level); } catch (e) { mv = null; }
+      g.thinking = false;
+      if (state.chess !== g) return;
+      if (!mv) {
+        const st = Chess.gameStatus(g.state);
+        if (st.over) { g.over = true; g.reason = st.reason; g.winner = st.winner; }
+        renderChessIfOpen();
+        return;
+      }
+      commitChessMove(g, mv);
+    }, 260);
+  }
+
+  function findKingSquare(st, white) {
+    const king = white ? 'K' : 'k';
+    for (let i = 0; i < 64; i += 1) if (st.board[i] === king) return i;
+    return -1;
+  }
+
+  function onChessSquareClick(sq) {
+    const g = state.chess;
+    if (!g || !Chess) return;
+    if (g.over || g.pendingPromotion) return;
+    if (g.mode === 'bot' && g.thinking) return;
+    if (g.state.turn !== g.color) return;
+    if (g.selected === sq) {
+      g.selected = null;
+      g.legal = [];
+      renderChessPlay();
+      return;
+    }
+    if (g.selected !== null) {
+      const targets = (g.legal || []).filter((m) => m.to === sq);
+      if (targets.length) {
+        if (targets.some((m) => m.promotion)) {
+          g.pendingPromotion = { from: g.selected, to: sq, moves: targets };
+          renderChessPlay();
+          return;
+        }
+        commitChessMove(g, targets[0]);
+        return;
+      }
+    }
+    const p = g.state.board[sq];
+    const mine = !!p && ((p === p.toUpperCase()) === (g.color === 'w'));
+    if (mine) {
+      g.selected = sq;
+      g.legal = Chess.generateLegalMoves(g.state, sq);
+    } else {
+      g.selected = null;
+      g.legal = [];
+    }
+    renderChessPlay();
+  }
+
+  function renderChessPlay() {
+    const g = state.chess;
+    if (!g || !els.chessPlay) return;
+    if (els.chessTitle) {
+      els.chessTitle.textContent = g.mode === 'bot'
+        ? `Партия с ботом (${CHESS_LEVELS[g.level] || g.level})`
+        : `Партия с ${g.opponent}`;
+    }
+    renderChessStatus(g);
+    renderChessBoard(g);
+    renderChessPromo(g);
+    renderChessMoves(g);
+    if (els.chessResign) els.chessResign.hidden = g.over;
+    if (els.chessDraw) els.chessDraw.hidden = g.over || g.mode === 'bot';
+    if (els.chessRematch) els.chessRematch.hidden = !g.over;
+    if (els.chessDrawOffer) {
+      const showOffer = !g.over && g.mode === 'friend' && !!g.drawOffer;
+      els.chessDrawOffer.hidden = !showOffer;
+      if (showOffer) {
+        const meOffered = g.drawOffer === 'me';
+        if (els.chessDrawOfferText) {
+          els.chessDrawOfferText.textContent = meOffered
+            ? 'Вы предложили ничью — ждём ответа соперника'
+            : 'Соперник предлагает ничью';
+        }
+        if (els.chessDrawAccept) els.chessDrawAccept.hidden = meOffered;
+        if (els.chessDrawDecline) els.chessDrawDecline.hidden = meOffered;
+      }
+    }
+  }
+
+  function renderChessStatus(g) {
+    if (!els.chessStatus) return;
+    let text = '';
+    let cls = '';
+    if (g.over) {
+      const reason = CHESS_REASONS[g.reason] || '';
+      if (!g.winner) {
+        text = `Ничья${reason ? ' — ' + reason : ''}`;
+        cls = 'draw';
+      } else if (g.winner === g.color) {
+        text = `Вы победили${reason ? ' — ' + reason : ''}!`;
+        cls = 'win';
+      } else {
+        text = `Вы проиграли${reason ? ' — ' + reason : ''}`;
+        cls = 'lose';
+      }
+    } else if (g.mode === 'bot' && g.thinking) {
+      text = 'Бот думает…';
+    } else if (g.state.turn === g.color) {
+      text = `Ваш ход (${g.color === 'w' ? 'белые' : 'чёрные'})`;
+    } else {
+      text = `Ход соперника (${g.color === 'w' ? 'чёрные' : 'белые'})`;
+    }
+    if (!g.over && Chess && Chess.inCheck(g.state, g.state.turn === 'w')) {
+      text += g.state.turn === g.color ? ' · Вам шах!' : ' · Сопернику шах!';
+    }
+    els.chessStatus.textContent = text;
+    els.chessStatus.className = 'chess-status' + (cls ? ' ' + cls : '');
+  }
+
+  function renderChessBoard(g) {
+    if (!els.chessBoard) return;
+    els.chessBoard.textContent = '';
+    const flip = g.color === 'b';
+    const targets = new Map();
+    if (!g.over && g.selected !== null) {
+      for (const m of g.legal || []) if (!targets.has(m.to)) targets.set(m.to, true);
+    }
+    const checkSq = !g.over && Chess.inCheck(g.state, g.state.turn === 'w')
+      ? findKingSquare(g.state, g.state.turn === 'w')
+      : -1;
+    for (let row = 0; row < 8; row += 1) {
+      for (let col = 0; col < 8; col += 1) {
+        const r = flip ? 7 - row : row;
+        const c = flip ? 7 - col : col;
+        const sq = r * 8 + c;
+        const p = g.state.board[sq];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chess-sq' + ((r + c) % 2 ? ' dark' : '');
+        btn.dataset.sq = String(sq);
+        btn.setAttribute('aria-label', Chess.squareName(sq));
+        if (g.lastMove && (g.lastMove.from === sq || g.lastMove.to === sq)) btn.classList.add('last');
+        if (g.selected === sq) btn.classList.add('selected');
+        if (checkSq === sq) btn.classList.add('check');
+        if (targets.has(sq)) {
+          const mark = document.createElement('span');
+          mark.className = p ? 'ring' : 'dot';
+          btn.appendChild(mark);
+        }
+        if (p) {
+          const pc = document.createElement('span');
+          pc.className = 'pc ' + (p === p.toUpperCase() ? 'white' : 'black');
+          pc.textContent = CHESS_GLYPHS[p.toLowerCase()];
+          btn.appendChild(pc);
+        }
+        if (row === 7) {
+          const f = document.createElement('span');
+          f.className = 'coord-file';
+          f.textContent = 'abcdefgh'[c];
+          btn.appendChild(f);
+        }
+        if (col === 0) {
+          const rk = document.createElement('span');
+          rk.className = 'coord-rank';
+          rk.textContent = String(8 - r);
+          btn.appendChild(rk);
+        }
+        els.chessBoard.appendChild(btn);
+      }
+    }
+  }
+
+  function renderChessPromo(g) {
+    if (!els.chessPromo || !els.chessPromoCard) return;
+    if (!g.pendingPromotion) {
+      els.chessPromo.hidden = true;
+      return;
+    }
+    els.chessPromo.hidden = false;
+    els.chessPromoCard.textContent = '';
+    const colorClass = g.color === 'w' ? 'white' : 'black';
+    for (const letter of ['q', 'r', 'b', 'n']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = CHESS_PROMO_NAMES[letter];
+      b.setAttribute('aria-label', CHESS_PROMO_NAMES[letter]);
+      const pc = document.createElement('span');
+      pc.className = 'pc ' + colorClass;
+      pc.textContent = CHESS_GLYPHS[letter];
+      b.appendChild(pc);
+      b.addEventListener('click', () => {
+        const pm = g.pendingPromotion;
+        if (!pm) return;
+        const mv = pm.moves.find((m) => (m.promotion || '').toLowerCase() === letter);
+        if (mv) commitChessMove(g, mv);
+      });
+      els.chessPromoCard.appendChild(b);
+    }
+  }
+
+  function renderChessMoves(g) {
+    if (!els.chessMoves) return;
+    els.chessMoves.textContent = '';
+    if (!g.history.length) {
+      const empty = document.createElement('span');
+      empty.className = 'mv-empty';
+      empty.textContent = 'Ходов пока нет — начните партию.';
+      els.chessMoves.appendChild(empty);
+      return;
+    }
+    for (let i = 0; i < g.history.length; i += 2) {
+      const pair = document.createElement('span');
+      pair.className = 'mv-pair';
+      const num = document.createElement('span');
+      num.className = 'mv-num';
+      num.textContent = `${i / 2 + 1}.`;
+      pair.appendChild(num);
+      const w = document.createElement('span');
+      w.textContent = g.history[i] ? g.history[i].san : '';
+      pair.appendChild(w);
+      if (g.history[i + 1]) {
+        const b = document.createElement('span');
+        b.textContent = g.history[i + 1].san;
+        pair.appendChild(b);
+      }
+      els.chessMoves.appendChild(pair);
+    }
+    els.chessMoves.scrollTop = els.chessMoves.scrollHeight;
+  }
+
+  if (els.chessBotLevel) {
+    els.chessBotLevel.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.chessBotLevel = b.dataset.level;
+        try { localStorage.setItem('kulebaka_chess_level', state.chessBotLevel); } catch (e) { /* ok */ }
+        els.chessBotLevel.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.level === state.chessBotLevel));
+      });
+    });
+  }
+  if (els.chessBotStart) els.chessBotStart.addEventListener('click', () => startChessBot());
+  if (els.chessBoard) {
+    els.chessBoard.addEventListener('click', (e) => {
+      const btn = e.target.closest ? e.target.closest('.chess-sq') : null;
+      if (!btn) return;
+      onChessSquareClick(Number(btn.dataset.sq));
+    });
+  }
+  if (els.chessBack) {
+    els.chessBack.addEventListener('click', () => {
+      state.chess = null;
+      renderChessIfOpen();
+    });
+  }
+  if (els.chessResign) {
+    els.chessResign.addEventListener('click', () => {
+      const g = state.chess;
+      if (!g || g.over) return;
+      if (g.mode === 'bot') {
+        g.over = true;
+        g.reason = 'resign';
+        g.winner = g.color === 'w' ? 'b' : 'w';
+        g.drawOffer = null;
+        renderChessIfOpen();
+      } else if (!wsSend({ type: 'chess-resign', gameId: g.gameId })) {
+        showToast('Нет соединения с сервером');
+      }
+    });
+  }
+  if (els.chessDraw) {
+    els.chessDraw.addEventListener('click', () => {
+      const g = state.chess;
+      if (!g || g.over || g.mode !== 'friend' || g.drawOffer) return;
+      if (!wsSend({ type: 'chess-draw-offer', gameId: g.gameId })) showToast('Нет соединения с сервером');
+    });
+  }
+  if (els.chessRematch) {
+    els.chessRematch.addEventListener('click', () => {
+      const g = state.chess;
+      if (!g) return;
+      if (g.mode === 'bot') startChessBot(g.level);
+      else { state.chess = null; renderChessIfOpen(); }
+    });
+  }
+  if (els.chessDrawAccept) {
+    els.chessDrawAccept.addEventListener('click', () => {
+      const g = state.chess;
+      if (!g || g.mode !== 'friend' || g.drawOffer !== 'opp') return;
+      if (!wsSend({ type: 'chess-draw-accept', gameId: g.gameId })) showToast('Нет соединения с сервером');
+    });
+  }
+  if (els.chessDrawDecline) {
+    els.chessDrawDecline.addEventListener('click', () => {
+      const g = state.chess;
+      if (!g || g.mode !== 'friend' || g.drawOffer !== 'opp') return;
+      if (!wsSend({ type: 'chess-draw-decline', gameId: g.gameId })) showToast('Нет соединения с сервером');
+      g.drawOffer = null;
+      renderChessIfOpen();
+    });
+  }
+  try {
+    const savedLevel = localStorage.getItem('kulebaka_chess_level');
+    if (['easy', 'medium', 'hard'].includes(savedLevel)) state.chessBotLevel = savedLevel;
+  } catch (e) { /* ok */ }
 
   // ------------------------------------------------------------------ Проверка микрофона/камеры в настройках
   let callTestStream = null;

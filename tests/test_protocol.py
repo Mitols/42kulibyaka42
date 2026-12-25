@@ -129,7 +129,7 @@ async def main():
         assert any(u["name"] == A and u["online"] for u in wb["users"]), wb
         p1 = await recv_until(alice, "presence_update", lambda m: any(u["name"] == B for u in m["users"]))
         assert any(u["name"] == B and u["online"] for u in p1["users"])
-        await register(vera, C, EMAIL_C)
+        wc = await register(vera, C, EMAIL_C)
 
         # --- юзернеймы и добавление в друзья ---
         assert isinstance(wa.get("profile"), dict) and re.match(r"^@\d{8}$", wa["profile"]["username"]), wa.get("profile")
@@ -151,6 +151,83 @@ async def main():
         await bob.send(json.dumps({"type": "friend-add", "username": "@00000000"}))
         fe = await recv_until(bob, "friend_error")
         assert fe["error"] == "not_found", fe
+
+        # --- шахматы: приглашение друга, ходы, ничья, сдача ---
+        uname_c = wc["profile"]["username"]
+        # пригласить можно только друга
+        await alice.send(json.dumps({"type": "chess-invite", "username": uname_c, "color": "w"}))
+        ce = await recv_until(alice, "chess_error")
+        assert ce["error"] == "not_friend", ce
+        await alice.send(json.dumps({"type": "chess-invite", "username": "@00000000", "color": "w"}))
+        ce_nf = await recv_until(alice, "chess_error")
+        assert ce_nf["error"] == "not_found", ce_nf
+        # приглашение Бобу: Аня белыми
+        await alice.send(json.dumps({"type": "chess-invite", "username": uname_b, "color": "w"}))
+        cg = await recv_until(alice, "chess_game")
+        game = cg["game"]
+        assert game["status"] == "waiting" and game["white"] == A and game["black"] == B, game
+        inv_b = await recv_until(bob, "chess_invite")
+        assert inv_b["game"]["id"] == game["id"] and inv_b["from"] == A, inv_b
+        gid_chess = game["id"]
+        # принять может только приглашённый
+        await vera.send(json.dumps({"type": "chess-accept", "gameId": gid_chess}))
+        ce_ni = await recv_until(vera, "chess_error")
+        assert ce_ni["error"] == "not_invited", ce_ni
+        await bob.send(json.dumps({"type": "chess-accept", "gameId": gid_chess}))
+        cg_a = await recv_until(alice, "chess_game", lambda m: m["game"]["id"] == gid_chess and m["game"]["status"] == "active")
+        cg_b = await recv_until(bob, "chess_game", lambda m: m["game"]["id"] == gid_chess and m["game"]["status"] == "active")
+        assert cg_a["game"]["turn"] == "w" and cg_b["game"]["white"] == A, (cg_a, cg_b)
+        # чужой ход: Боб чёрными, сейчас ход белых
+        await bob.send(json.dumps({"type": "chess-move", "gameId": gid_chess, "from": 52, "to": 36}))
+        ce2 = await recv_until(bob, "chess_error")
+        assert ce2["error"] == "not_your_turn", ce2
+        # недопустимые координаты
+        await alice.send(json.dumps({"type": "chess-move", "gameId": gid_chess, "from": 99, "to": 36}))
+        ce3 = await recv_until(alice, "chess_error")
+        assert ce3["error"] == "bad_move", ce3
+        # Аня ходит e2-e4 (52 -> 36), Боб получает ход
+        fen_e4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
+        await alice.send(json.dumps({"type": "chess-move", "gameId": gid_chess, "from": 52, "to": 36, "promotion": None, "san": "e4", "fen": fen_e4}))
+        ack = await recv_until(alice, "chess_move", lambda m: m.get("ack"))
+        assert ack["gameId"] == gid_chess and ack["move"]["san"] == "e4", ack
+        mv_b = await recv_until(bob, "chess_move", lambda m: m["gameId"] == gid_chess and not m.get("ack"))
+        assert mv_b["move"]["from"] == 52 and mv_b["move"]["to"] == 36, mv_b
+        assert mv_b["fen"] == fen_e4 and mv_b["turn"] == "b" and mv_b["status"] == "active", mv_b
+        # ход не участника
+        await vera.send(json.dumps({"type": "chess-move", "gameId": gid_chess, "from": 8, "to": 16}))
+        ce_np = await recv_until(vera, "chess_error")
+        assert ce_np["error"] == "not_player", ce_np
+        # предложение ничьей и отказ
+        await alice.send(json.dumps({"type": "chess-draw-offer", "gameId": gid_chess}))
+        do_b = await recv_until(bob, "chess_draw_offer")
+        assert do_b["gameId"] == gid_chess and do_b["from"] == A, do_b
+        await recv_until(alice, "chess_draw_offered")
+        await bob.send(json.dumps({"type": "chess-draw-decline", "gameId": gid_chess}))
+        dd_a = await recv_until(alice, "chess_draw_declined")
+        assert dd_a["by"] == B and dd_a["gameId"] == gid_chess, dd_a
+        # синхронизация партии
+        await bob.send(json.dumps({"type": "chess-sync", "gameId": gid_chess}))
+        sync_b = await recv_until(bob, "chess_game", lambda m: m["game"]["id"] == gid_chess and m["game"]["status"] == "active")
+        assert sync_b["game"]["moves"] and sync_b["game"]["moves"][0]["san"] == "e4", sync_b
+        # сдача Боба: победа Ани
+        await bob.send(json.dumps({"type": "chess-resign", "gameId": gid_chess}))
+        over_a = await recv_until(alice, "chess_over", lambda m: m["gameId"] == gid_chess)
+        over_b = await recv_until(bob, "chess_over", lambda m: m["gameId"] == gid_chess)
+        assert over_a["result"] == {"winner": "w", "reason": "resign"}, over_a
+        assert over_b["result"] == over_a["result"], over_b
+        # ход в завершённой партии
+        await alice.send(json.dumps({"type": "chess-move", "gameId": gid_chess, "from": 36, "to": 28}))
+        ce_na = await recv_until(alice, "chess_error")
+        assert ce_na["error"] == "not_active", ce_na
+        # приглашение и отказ (случайный цвет)
+        await alice.send(json.dumps({"type": "chess-invite", "username": uname_b, "color": "random"}))
+        cg2 = await recv_until(alice, "chess_game", lambda m: m["game"]["status"] == "waiting")
+        inv2 = await recv_until(bob, "chess_invite")
+        assert inv2["game"]["id"] == cg2["game"]["id"], inv2
+        assert {inv2["game"]["white"], inv2["game"]["black"]} == {A, B}, inv2
+        await bob.send(json.dumps({"type": "chess-decline", "gameId": cg2["game"]["id"]}))
+        dec = await recv_until(alice, "chess_invite_declined")
+        assert dec["by"] == B and dec["gameId"] == cg2["game"]["id"], dec
 
         # --- личный чат ---
         await alice.send(json.dumps({"type": "message", "to": B_LOW, "text": "Привет, Боб!", "tempId": "t1"}))

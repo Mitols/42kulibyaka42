@@ -177,6 +177,9 @@ def normalize_db(data):
         data.setdefault("pending", {})
         if not isinstance(data["pending"], dict):
             data["pending"] = {}
+        data.setdefault("chess", {})
+        if not isinstance(data["chess"], dict):
+            data["chess"] = {}
         return data
     return None
 
@@ -193,7 +196,7 @@ def load_db():
             return data
     except (OSError, ValueError):
         pass
-    return {"users": {}, "messages": [], "groups": {}, "pending": {}}
+    return {"users": {}, "messages": [], "groups": {}, "pending": {}, "chess": {}}
 
 
 db = load_db()
@@ -847,6 +850,7 @@ async def send_welcome(ws, entry):
             "friends": friend_usernames(entry),
             "users": public_users(),
             "groups": public_groups(),
+            "chessGames": chess_games_for(entry["name"]),
         },
     )
 
@@ -1461,6 +1465,13 @@ def rename_user(entry, new_name):
     for rec in group_calls.values():
         rec["joined"] = {new_name if n == old_name else n for n in rec.get("joined", set())}
         rec["invited"] = {new_name if n == old_name else n for n in rec.get("invited", set())}
+    for g in db.get("chess", {}).values():
+        for field in ("white", "black", "inviter", "inviteTo", "drawOffer"):
+            if g.get(field) == old_name:
+                g[field] = new_name
+        for m in g.get("moves", []):
+            if isinstance(m, dict) and m.get("by") == old_name:
+                m["by"] = new_name
 
 
 async def handle_profile_update(ws, me, msg):
@@ -1596,6 +1607,284 @@ async def handle_friend_remove(ws, me, msg):
         await send_json(target_ws, {"type": "friends_updated", "friends": friend_usernames(target)})
 
 
+# ------------------------------------------------------------------------- Шахматы
+
+CHESS_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+CHESS_LEVELS = ("easy", "medium", "hard")
+CHESS_PROMOTIONS = ("q", "r", "b", "n")
+
+
+def chess_prune():
+    """Убирает старые завершённые и просроченные партии, чтобы база не росла."""
+    chess = db.setdefault("chess", {})
+    now = time.time()
+    changed = False
+    for gid, g in list(chess.items()):
+        status = g.get("status")
+        updated = g.get("updated", 0)
+        if status == "over" and now - updated > 24 * 3600:
+            chess.pop(gid, None)
+            changed = True
+        elif status == "waiting" and now - updated > 7 * 24 * 3600:
+            chess.pop(gid, None)
+            changed = True
+    if changed:
+        save_db()
+
+
+def public_chess_game(g):
+    return {
+        "id": g["id"],
+        "white": g["white"],
+        "black": g["black"],
+        "inviter": g.get("inviter", ""),
+        "inviteTo": g.get("inviteTo", ""),
+        "status": g["status"],
+        "fen": g.get("fen", CHESS_START_FEN),
+        "turn": g.get("turn", "w"),
+        "moves": g.get("moves", []),
+        "result": g.get("result"),
+        "drawOffer": g.get("drawOffer"),
+        "created": g.get("created", 0),
+        "updated": g.get("updated", 0),
+    }
+
+
+def chess_games_for(name):
+    out = []
+    for g in db.get("chess", {}).values():
+        if name in (g.get("white"), g.get("black")):
+            out.append(public_chess_game(g))
+    out.sort(key=lambda x: -x.get("updated", 0))
+    return out[:20]
+
+
+def chess_color_of(g, name):
+    if g.get("white") == name:
+        return "w"
+    if g.get("black") == name:
+        return "b"
+    return None
+
+
+async def send_to_name(name, payload):
+    target_ws = connections.get(name)
+    if target_ws is not None:
+        await send_json(target_ws, payload)
+
+
+async def handle_chess(ws, me, msg):
+    kind = msg.get("type")
+    chess_prune()
+    chess = db.setdefault("chess", {})
+
+    if kind == "chess-invite":
+        entry = db["users"].get(find_user_key(me))
+        if entry is None:
+            return
+        target = find_user_by_username(msg.get("username"))
+        if target is None:
+            await send_json(ws, {"type": "chess_error", "error": "not_found"})
+            return
+        if target is entry:
+            await send_json(ws, {"type": "chess_error", "error": "self"})
+            return
+        if (target.get("username") or "").casefold() not in {u.casefold() for u in friend_usernames(entry)}:
+            await send_json(ws, {"type": "chess_error", "error": "not_friend"})
+            return
+        color = msg.get("color")
+        if color not in ("w", "b", "random"):
+            color = "random"
+        if color == "random":
+            color = secrets.choice(("w", "b"))
+        other = target["name"]
+        now = int(time.time())
+        gid = "ch" + secrets.token_hex(8)
+        g = {
+            "id": gid,
+            "white": me if color == "w" else other,
+            "black": other if color == "w" else me,
+            "inviter": me,
+            "inviteTo": other,
+            "status": "waiting",
+            "fen": CHESS_START_FEN,
+            "turn": "w",
+            "moves": [],
+            "result": None,
+            "drawOffer": None,
+            "created": now,
+            "updated": now,
+        }
+        chess[gid] = g
+        save_db()
+        pub = public_chess_game(g)
+        await send_json(ws, {"type": "chess_game", "game": pub})
+        await send_to_name(other, {"type": "chess_invite", "game": pub, "from": me})
+        return
+
+    if kind == "chess-accept":
+        g = chess.get(msg.get("gameId"))
+        if g is None:
+            await send_json(ws, {"type": "chess_error", "error": "not_found"})
+            return
+        if g.get("inviteTo") != me or g.get("status") != "waiting":
+            await send_json(ws, {"type": "chess_error", "error": "not_invited"})
+            return
+        g["status"] = "active"
+        g["updated"] = int(time.time())
+        save_db()
+        pub = public_chess_game(g)
+        for name in {g["white"], g["black"]}:
+            await send_to_name(name, {"type": "chess_game", "game": pub})
+        return
+
+    if kind == "chess-decline":
+        g = chess.get(msg.get("gameId"))
+        if g is None or g.get("inviteTo") != me or g.get("status") != "waiting":
+            await send_json(ws, {"type": "chess_error", "error": "not_found"})
+            return
+        chess.pop(g["id"], None)
+        save_db()
+        await send_to_name(g["inviter"], {"type": "chess_invite_declined", "gameId": g["id"], "by": me})
+        return
+
+    if kind == "chess-cancel":
+        g = chess.get(msg.get("gameId"))
+        if g is None or g.get("inviter") != me or g.get("status") != "waiting":
+            await send_json(ws, {"type": "chess_error", "error": "not_found"})
+            return
+        chess.pop(g["id"], None)
+        save_db()
+        await send_to_name(g["inviteTo"], {"type": "chess_invite_cancelled", "gameId": g["id"], "by": me})
+        return
+
+    if kind == "chess-move":
+        g = chess.get(msg.get("gameId"))
+        if g is None:
+            await send_json(ws, {"type": "chess_error", "error": "not_found"})
+            return
+        if g.get("status") != "active":
+            await send_json(ws, {"type": "chess_error", "error": "not_active"})
+            return
+        my_color = chess_color_of(g, me)
+        if my_color is None:
+            await send_json(ws, {"type": "chess_error", "error": "not_player"})
+            return
+        if g.get("turn") != my_color:
+            await send_json(ws, {"type": "chess_error", "error": "not_your_turn"})
+            return
+        try:
+            from_sq = int(msg.get("from"))
+            to_sq = int(msg.get("to"))
+        except (TypeError, ValueError):
+            await send_json(ws, {"type": "chess_error", "error": "bad_move"})
+            return
+        if not (0 <= from_sq < 64 and 0 <= to_sq < 64) or from_sq == to_sq:
+            await send_json(ws, {"type": "chess_error", "error": "bad_move"})
+            return
+        promo = msg.get("promotion")
+        if promo is not None:
+            promo = str(promo).lower()
+            if promo not in CHESS_PROMOTIONS:
+                await send_json(ws, {"type": "chess_error", "error": "bad_move"})
+                return
+        san = str(msg.get("san") or "")[:16]
+        fen = str(msg.get("fen") or "")[:160]
+        over = msg.get("over") if isinstance(msg.get("over"), dict) else None
+        move = {"from": from_sq, "to": to_sq, "promotion": promo, "san": san, "by": me}
+        g.setdefault("moves", []).append(move)
+        if fen:
+            g["fen"] = fen
+        g["turn"] = "b" if g.get("turn") == "w" else "w"
+        g["updated"] = int(time.time())
+        g["drawOffer"] = None
+        status = "active"
+        result = None
+        if over and over.get("over"):
+            winner = over.get("winner")
+            if winner not in ("w", "b"):
+                winner = None
+            g["status"] = "over"
+            g["result"] = {"winner": winner, "reason": str(over.get("reason") or "")[:24]}
+            status = "over"
+            result = g["result"]
+        save_db()
+        payload = {
+            "type": "chess_move",
+            "gameId": g["id"],
+            "move": move,
+            "fen": g.get("fen"),
+            "turn": g.get("turn"),
+            "status": status,
+            "result": result,
+            "by": me,
+        }
+        await send_to_name(g["white"] if my_color == "b" else g["black"], payload)
+        await send_json(ws, {**payload, "ack": True})
+        return
+
+    if kind == "chess-resign":
+        g = chess.get(msg.get("gameId"))
+        if g is None or g.get("status") != "active":
+            await send_json(ws, {"type": "chess_error", "error": "not_active"})
+            return
+        my_color = chess_color_of(g, me)
+        if my_color is None:
+            await send_json(ws, {"type": "chess_error", "error": "not_player"})
+            return
+        g["status"] = "over"
+        g["result"] = {"winner": "b" if my_color == "w" else "w", "reason": "resign"}
+        g["updated"] = int(time.time())
+        save_db()
+        payload = {"type": "chess_over", "gameId": g["id"], "result": g["result"], "by": me}
+        for name in {g["white"], g["black"]}:
+            await send_to_name(name, payload)
+        return
+
+    if kind in ("chess-draw-offer", "chess-draw-accept", "chess-draw-decline"):
+        g = chess.get(msg.get("gameId"))
+        if g is None or g.get("status") != "active":
+            await send_json(ws, {"type": "chess_error", "error": "not_active"})
+            return
+        my_color = chess_color_of(g, me)
+        if my_color is None:
+            await send_json(ws, {"type": "chess_error", "error": "not_player"})
+            return
+        opponent = g["black"] if my_color == "w" else g["white"]
+        if kind == "chess-draw-offer":
+            g["drawOffer"] = me
+            g["updated"] = int(time.time())
+            save_db()
+            await send_to_name(opponent, {"type": "chess_draw_offer", "gameId": g["id"], "from": me})
+            await send_json(ws, {"type": "chess_draw_offered", "gameId": g["id"]})
+        elif kind == "chess-draw-accept":
+            if not g.get("drawOffer") or g.get("drawOffer") == me:
+                await send_json(ws, {"type": "chess_error", "error": "no_offer"})
+                return
+            g["status"] = "over"
+            g["result"] = {"winner": None, "reason": "agreement"}
+            g["drawOffer"] = None
+            g["updated"] = int(time.time())
+            save_db()
+            payload = {"type": "chess_over", "gameId": g["id"], "result": g["result"], "by": me}
+            for name in {g["white"], g["black"]}:
+                await send_to_name(name, payload)
+        else:
+            g["drawOffer"] = None
+            g["updated"] = int(time.time())
+            save_db()
+            await send_to_name(opponent, {"type": "chess_draw_declined", "gameId": g["id"], "by": me})
+        return
+
+    if kind == "chess-sync":
+        g = chess.get(msg.get("gameId"))
+        if g is None or chess_color_of(g, me) is None:
+            await send_json(ws, {"type": "chess_error", "error": "not_found"})
+            return
+        await send_json(ws, {"type": "chess_game", "game": public_chess_game(g)})
+        return
+
+
 async def handle_message(ws, me, msg):
     kind = msg.get("type")
     if kind in ("message", "history", "typing"):
@@ -1610,6 +1899,9 @@ async def handle_message(ws, me, msg):
         await handle_friend_add(ws, me, msg)
     elif kind == "friend-remove":
         await handle_friend_remove(ws, me, msg)
+    elif kind in ("chess-invite", "chess-accept", "chess-decline", "chess-cancel", "chess-move", "chess-resign",
+                  "chess-draw-offer", "chess-draw-accept", "chess-draw-decline", "chess-sync"):
+        await handle_chess(ws, me, msg)
     elif kind in CALL_SIGNALS:
         await handle_call(ws, me, msg)
 

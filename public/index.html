@@ -260,6 +260,10 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.8.7a2 2 0 0 1 1.8 2.1z"/></svg>
           <span>Звонки</span>
         </button>
+        <button type="button" class="settings-tab" data-section="chess">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
+          <span>Шахматы</span>
+        </button>
         <button type="button" class="settings-tab" data-section="about">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
           <span>О приложении</span>
@@ -364,6 +368,53 @@
           <div class="settings-label">Серверы подключения (ICE)</div>
           <p class="settings-text settings-mono" id="call-ice-info">—</p>
         </div>
+        <div class="settings-pane" data-pane="chess" hidden>
+          <div id="chess-setup">
+            <h2 class="pane-title">Шахматы</h2>
+            <p class="settings-text">Настоящие шахматы: все правила — рокировка, взятие на проходе, превращение пешки, шах, мат, пат и ничьи. Играйте с ботом или пригласите друга.</p>
+            <div class="settings-label">Игра с ботом</div>
+            <div class="chess-bot-row">
+              <div class="segmented" id="chess-bot-level">
+                <button type="button" data-level="easy">Лёгкий</button>
+                <button type="button" data-level="medium" class="active">Средний</button>
+                <button type="button" data-level="hard">Сложный</button>
+              </div>
+              <button type="button" id="chess-bot-start" class="btn primary">Начать партию</button>
+            </div>
+            <div class="field-note">Вы играете белыми, бот — чёрными. «Сложный» думает дольше, но играет сильнее.</div>
+            <div class="settings-label">Пригласить друга</div>
+            <div id="chess-friends" class="chess-list"></div>
+            <div class="settings-label">Приглашения</div>
+            <div id="chess-invites" class="chess-list"></div>
+            <div class="settings-label">Мои партии</div>
+            <div id="chess-games" class="chess-list"></div>
+          </div>
+          <div id="chess-play" hidden>
+            <div class="chess-head">
+              <button type="button" id="chess-back" class="btn">← Назад</button>
+              <div class="chess-title" id="chess-title"></div>
+            </div>
+            <div class="chess-status" id="chess-status"></div>
+            <div class="chess-board-wrap">
+              <div class="chess-board" id="chess-board" aria-label="Шахматная доска"></div>
+              <div class="chess-promo" id="chess-promo" hidden>
+                <div class="chess-promo-card" id="chess-promo-card"></div>
+              </div>
+            </div>
+            <div class="chess-controls">
+              <button type="button" id="chess-resign" class="btn">Сдаться</button>
+              <button type="button" id="chess-draw" class="btn">Предложить ничью</button>
+              <button type="button" id="chess-rematch" class="btn primary" hidden>Ещё раз</button>
+            </div>
+            <div class="chess-draw-offer" id="chess-draw-offer" hidden>
+              <span id="chess-draw-offer-text">Соперник предлагает ничью</span>
+              <button type="button" id="chess-draw-accept" class="btn primary">Принять</button>
+              <button type="button" id="chess-draw-decline" class="btn">Отказаться</button>
+            </div>
+            <div class="settings-label">Ходы</div>
+            <div class="chess-moves" id="chess-moves"></div>
+          </div>
+        </div>
         <div class="settings-pane" data-pane="about" hidden>
           <h2 class="pane-title">О приложении</h2>
           <div class="about-card">
@@ -466,6 +517,7 @@
     </div>
   </div>
 
+  <script src="chess.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
