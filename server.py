@@ -127,6 +127,10 @@ CONTENT_TYPES = {
     ".webmanifest": "application/manifest+json",
     ".mp4": "video/mp4",
     ".webm": "video/webm",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
     ".woff2": "font/woff2",
     ".txt": "text/plain; charset=utf-8",
 }
