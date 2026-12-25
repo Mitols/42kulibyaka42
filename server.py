@@ -38,7 +38,7 @@ MAX_TEXT = 4000
 MAX_GROUP_NAME = 40
 MAX_BIO = 200
 MAX_AVATAR_LEN = 120_000
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 UPLOAD_DIR = DATA_DIR / "uploads"
 UPLOAD_IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp", "bmp"}
 UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{24}\.(?:png|jpe?g|gif|webp|bmp|bin)$")
@@ -154,6 +154,10 @@ def _pg_connect():
         _pg_conn = psycopg.connect(DATABASE_URL, autocommit=True, connect_timeout=10)
         with _pg_conn.cursor() as cur:
             cur.execute("CREATE TABLE IF NOT EXISTS state (id integer PRIMARY KEY, data text NOT NULL)")
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS uploads ("
+                "id text PRIMARY KEY, data bytea NOT NULL, size integer NOT NULL, created bigint NOT NULL)"
+            )
     return _pg_conn
 
 
@@ -178,6 +182,26 @@ def _pg_save(text):
             "ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
             (text,),
         )
+
+
+def _pg_upload_save(fname, raw):
+    conn = _pg_connect()
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO uploads (id, data, size, created) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, size = EXCLUDED.size, created = EXCLUDED.created",
+            (fname, raw, len(raw), int(time.time())),
+        )
+
+
+def _pg_upload_load(fname):
+    conn = _pg_connect()
+    with conn.cursor() as cur:
+        cur.execute("SELECT data FROM uploads WHERE id = %s", (fname,))
+        row = cur.fetchone()
+    if not row or row[0] is None:
+        return None
+    return bytes(row[0])
 
 
 def normalize_db(data):
@@ -1176,11 +1200,19 @@ def save_upload_file(entry, name, mime, data_url):
     stored_ext = ext if is_image else "bin"
     fid = secrets.token_hex(12)
     filename = fid + "." + stored_ext
-    try:
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        (UPLOAD_DIR / filename).write_bytes(raw)
-    except OSError:
-        return None, "save_failed"
+    saved = False
+    if DATABASE_URL:
+        try:
+            _pg_upload_save(filename, raw)
+            saved = True
+        except Exception as exc:  # noqa: BLE001
+            print(f"[uploads] не удалось сохранить файл в Postgres: {exc}", flush=True)
+    if not saved:
+        try:
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            (UPLOAD_DIR / filename).write_bytes(raw)
+        except OSError:
+            return None, "save_failed"
     if is_image:
         kind = "image"
         if not mime or not mime.startswith("image/"):
@@ -2380,6 +2412,12 @@ async def process_request(connection, request):
             body = target.read_bytes() if target.is_file() else None
         except OSError:
             body = None
+        if body is None and DATABASE_URL:
+            try:
+                body = _pg_upload_load(fname)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[uploads] не удалось прочитать файл из Postgres: {exc}", flush=True)
+                body = None
         if body is None:
             return http_response(404, "Not Found", b"Not Found")
         ext = fname.rsplit(".", 1)[-1].lower()
@@ -2452,7 +2490,7 @@ async def main():
         process_request=process_request,
         ping_interval=20,
         ping_timeout=30,
-        max_size=16 * 1024 * 1024,
+        max_size=40 * 1024 * 1024,
     ):
         mode_text = {
             "notisend": f"NotiSend API (от {MAIL_SENDER_EMAIL})",

@@ -1236,7 +1236,7 @@
         break;
       case 'upload_error':
         state.uploadBusy = false;
-        if (msg.error === 'too_large') showToast('Файл слишком большой — максимум 10 МБ');
+        if (msg.error === 'too_large') showToast('Файл слишком большой — максимум 25 МБ');
         else if (msg.error === 'empty') showToast('Пустой файл');
         else showToast('Не удалось загрузить файл');
         break;
@@ -2216,25 +2216,99 @@
   }
 
   let uploadReqCounter = 0;
+  const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
+  const PHOTO_MAX_SIDE = 1920;
+
+  function canCompressImage(file) {
+    if (!file || !file.type || file.type.indexOf('image/') !== 0) return false;
+    return file.type !== 'image/gif';
+  }
+
+  function compressImageForUpload(file) {
+    return new Promise((resolve) => {
+      let url = '';
+      let finished = false;
+      const done = (value) => {
+        if (finished) return;
+        finished = true;
+        if (url) { try { URL.revokeObjectURL(url); } catch (e) { /* ok */ } }
+        resolve(value);
+      };
+      try { url = URL.createObjectURL(file); } catch (e) { done(null); return; }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w0 = img.naturalWidth || img.width;
+          const h0 = img.naturalHeight || img.height;
+          if (!w0 || !h0) { done(null); return; }
+          const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(w0, h0));
+          const w = Math.max(1, Math.round(w0 * scale));
+          const h = Math.max(1, Math.round(h0 * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { done(null); return; }
+          ctx.drawImage(img, 0, 0, w, h);
+          let mime = 'image/jpeg';
+          try {
+            if (canvas.toDataURL('image/webp', 0.8).indexOf('data:image/webp') === 0) mime = 'image/webp';
+          } catch (e) { /* ok */ }
+          const finish = (blob) => {
+            if (!blob) { done(null); return; }
+            if (blob.size >= file.size && scale === 1) { done(null); return; }
+            const reader = new FileReader();
+            reader.onload = () => done({
+              data: String(reader.result || ''),
+              mime,
+              name: (file.name || 'фото').replace(/\.[^.]+$/, '') + (mime === 'image/webp' ? '.webp' : '.jpg'),
+            });
+            reader.onerror = () => done(null);
+            reader.readAsDataURL(blob);
+          };
+          canvas.toBlob(finish, mime, 0.82);
+        } catch (e) { done(null); }
+      };
+      img.onerror = () => done(null);
+      img.src = url;
+    });
+  }
+
   function uploadAndSend(file, asPhoto) {
     if (!file || !state.peer) return;
     if (state.uploadBusy) { showToast('Дождитесь окончания загрузки'); return; }
-    if (file.size > 10 * 1024 * 1024) { showToast('Файл слишком большой — максимум 10 МБ'); return; }
+    const compressible = canCompressImage(file);
+    if (!compressible && file.size > UPLOAD_MAX_BYTES) { showToast('Файл слишком большой — максимум 25 МБ'); return; }
     state.uploadBusy = true;
     showToast('Загрузка файла…', 1600);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const data = String(reader.result || '');
+    const sendUpload = (name, mime, data) => {
       if (!data) { state.uploadBusy = false; showToast('Пустой файл'); return; }
       uploadReqCounter += 1;
       const reqId = 'u' + uploadReqCounter + Date.now().toString(36);
-      if (!wsSend({ type: 'upload', reqId, name: file.name || (asPhoto ? 'фото.png' : 'файл'), mime: file.type || '', data })) {
+      if (!wsSend({ type: 'upload', reqId, name, mime, data })) {
         state.uploadBusy = false;
         showToast('Нет соединения с сервером');
       }
     };
-    reader.onerror = () => { state.uploadBusy = false; showToast('Не удалось прочитать файл'); };
-    reader.readAsDataURL(file);
+    const sendRawFile = () => {
+      const reader = new FileReader();
+      reader.onload = () => sendUpload(file.name || (asPhoto ? 'фото.png' : 'файл'), file.type || '', String(reader.result || ''));
+      reader.onerror = () => { state.uploadBusy = false; showToast('Не удалось прочитать файл'); };
+      reader.readAsDataURL(file);
+    };
+    if (compressible) {
+      compressImageForUpload(file).then((prepared) => {
+        if (prepared && prepared.data) { sendUpload(prepared.name, prepared.mime, prepared.data); return; }
+        if (file.size > UPLOAD_MAX_BYTES) {
+          state.uploadBusy = false;
+          showToast('Файл слишком большой — максимум 25 МБ');
+          return;
+        }
+        sendRawFile();
+      }).catch(() => sendRawFile());
+      return;
+    }
+    sendRawFile();
   }
 
   // --- Смайлики
