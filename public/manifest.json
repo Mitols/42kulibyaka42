@@ -1,0 +1,26 @@
+{
+  "name": "кулебяка — мессенджер",
+  "short_name": "кулебяка",
+  "description": "Мессенджер «кулебяка»: личные и групповые чаты, звонки и демонстрация экрана",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f3e8d6",
+  "theme_color": "#f3e8d6",
+  "icons": [
+    {
+      "src": "img/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "img/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

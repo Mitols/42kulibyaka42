@@ -6329,6 +6329,11 @@
 
   startMascot();
   setAuthMode('login');
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
   loadConfig().then(() => {
     renderCallIceInfo();
     const saved = localStorage.getItem(LS_TOKEN);
