@@ -216,6 +216,12 @@
     wheelFxSound: $('wheel-fx-sound'),
     wheelFxClose: $('wheel-fx-close'),
     wheelFxReopen: $('wheel-fx-reopen'),
+    slotReels: $('slot-reels'),
+    slotLever: $('slot-lever'),
+    slotResult: $('slot-result'),
+    slotFx: $('slot-fx'),
+    slotFxFall: $('slot-fx-fall'),
+    slotFxVideo: $('slot-fx-video'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -4485,7 +4491,7 @@
   }
 
   function setSettingsSection(section) {
-    const sec = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'about'].includes(section) ? section : 'profile';
+    const sec = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'about'].includes(section) ? section : 'profile';
     state.settingsSection = sec;
     els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
     els.settingsPanes.forEach((p) => { p.hidden = p.dataset.pane !== sec; });
@@ -4494,6 +4500,7 @@
     if (sec === 'appearance') applyFontSize(state.fontSize);
     if (sec === 'chess') renderChessPane();
     if (sec === 'wheel') { drawWheel(); renderWheelLegend(); }
+    if (sec === 'casino') initSlotMachine();
     if (sec === 'sound') syncSoundControls();
   }
 
@@ -5974,6 +5981,9 @@
     if (els.wheelFxVideo) {
       try { els.wheelFxVideo.volume = vol; } catch (e) { /* ok */ }
     }
+    if (els.slotFxVideo) {
+      try { els.slotFxVideo.volume = vol; } catch (e) { /* ok */ }
+    }
   }
 
   function playWheelAudio(src, opts) {
@@ -6233,6 +6243,225 @@
   drawWheel();
   renderWheelLegend();
 
+  // ------------------------------------------------------------------ Казинак
+  const SLOT_SYMBOLS = ['🍒', '🍋', '🍉', '🍍', '🍓', '7️⃣', '🔔', '💎'];
+  const SLOT_FRUITS = ['🍒', '🍋', '🍉', '🍍', '🍓'];
+  const SLOT_JACKPOT_CHANCE = 0.001;
+  const SLOT_FRUIT_WIN_CHANCE = 0.12;
+  const SLOT_FRUIT_VIDEOS = [
+    { webm: 'media/casino/fruits1.webm', mp4: 'media/casino/fruits1-fallback.mp4' },
+    { webm: 'media/casino/fruits2.webm', mp4: 'media/casino/fruits2-fallback.mp4' },
+  ];
+  const SLOT_JACKPOT_VIDEO = 'media/casino/video777.mp4';
+  let slotTimers = [];
+  let slotFallTimer = null;
+  let slotBusy = false;
+  let slotFxActive = false;
+
+  function slotPickOutcome() {
+    const r = Math.random();
+    if (r < SLOT_JACKPOT_CHANCE) {
+      return { type: '777', symbols: ['7️⃣', '7️⃣', '7️⃣'] };
+    }
+    if (r < SLOT_JACKPOT_CHANCE + SLOT_FRUIT_WIN_CHANCE) {
+      const fruit = SLOT_FRUITS[Math.min(SLOT_FRUITS.length - 1, Math.floor(Math.random() * SLOT_FRUITS.length))] || SLOT_FRUITS[0];
+      return { type: 'fruit', symbols: [fruit, fruit, fruit], fruit };
+    }
+    const pick = () => SLOT_SYMBOLS[Math.min(SLOT_SYMBOLS.length - 1, Math.floor(Math.random() * SLOT_SYMBOLS.length))];
+    const a = pick();
+    const b = pick();
+    let c = pick();
+    if (a === b && b === c) {
+      c = SLOT_SYMBOLS[(SLOT_SYMBOLS.indexOf(c) + 1) % SLOT_SYMBOLS.length];
+    }
+    return { type: 'none', symbols: [a, b, c] };
+  }
+
+  function slotSymbolEl(sym) {
+    const el = document.createElement('div');
+    el.className = 'slot-symbol';
+    el.textContent = sym;
+    return el;
+  }
+
+  function slotSetStatic(symbols) {
+    for (let i = 0; i < 3; i += 1) {
+      const strip = $('slot-strip-' + i);
+      if (!strip) continue;
+      strip.style.transition = 'none';
+      strip.style.transform = 'translateY(0)';
+      strip.textContent = '';
+      strip.appendChild(slotSymbolEl(symbols[i] || '🍒'));
+    }
+  }
+
+  function initSlotMachine() {
+    const strips = [$('slot-strip-0'), $('slot-strip-1'), $('slot-strip-2')];
+    if (!strips[0] || !strips[1] || !strips[2]) return;
+    if (!strips[0].childElementCount) {
+      slotSetStatic(['🍒', '7️⃣', '🍋']);
+    }
+    if (els.slotLever && !slotBusy && !slotFxActive) els.slotLever.disabled = false;
+  }
+
+  function slotSpinReel(i, finalSymbol, duration) {
+    const strip = $('slot-strip-' + i);
+    const reel = $('slot-reel-' + i);
+    if (!strip || !reel) return duration;
+    const cell = reel.clientHeight || 170;
+    const seq = [];
+    const count = 16 + i * 5;
+    for (let k = 0; k < count; k += 1) {
+      seq.push(SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)] || SLOT_SYMBOLS[0]);
+    }
+    seq.push(finalSymbol);
+    strip.textContent = '';
+    for (const sym of seq) strip.appendChild(slotSymbolEl(sym));
+    strip.style.transition = 'none';
+    strip.style.transform = 'translateY(0)';
+    void strip.offsetHeight;
+    strip.style.transition = 'transform ' + duration + 'ms cubic-bezier(0.15, 0.78, 0.2, 1)';
+    strip.style.transform = 'translateY(' + (-(count * cell)) + 'px)';
+    return duration;
+  }
+
+  function pullSlotLever() {
+    if (slotBusy || slotFxActive || !els.slotLever) return;
+    if (!state.me) return;
+    slotBusy = true;
+    els.slotLever.disabled = true;
+    els.slotLever.classList.add('pulled');
+    if (els.slotResult) { els.slotResult.hidden = true; els.slotResult.textContent = ''; }
+    for (const t of slotTimers) clearTimeout(t);
+    slotTimers = [];
+    const outcome = slotPickOutcome();
+    const durations = [1900, 2300, 2650];
+    slotTimers.push(setTimeout(() => {
+      if (els.slotLever) els.slotLever.classList.remove('pulled');
+      for (let i = 0; i < 3; i += 1) slotSpinReel(i, outcome.symbols[i], durations[i]);
+    }, 260));
+    slotTimers.push(setTimeout(() => {
+      slotSetStatic(outcome.symbols);
+      slotBusy = false;
+      if (els.slotLever) els.slotLever.disabled = false;
+      if (els.slotResult) {
+        els.slotResult.hidden = false;
+        if (outcome.type === '777') els.slotResult.textContent = '7️⃣ 7️⃣ 7️⃣ — ДЖЕКПОТ!';
+        else if (outcome.type === 'fruit') els.slotResult.textContent = outcome.fruit + ' ' + outcome.fruit + ' ' + outcome.fruit + ' — фруктовый выигрыш!';
+        else els.slotResult.textContent = 'Ничего не выпало';
+      }
+      if (outcome.type === '777') openSlotEffect('jackpot');
+      else if (outcome.type === 'fruit') openSlotEffect('fruit');
+    }, 260 + 2650 + 90));
+  }
+
+  function slotStopFalling() {
+    if (slotFallTimer) { clearInterval(slotFallTimer); slotFallTimer = null; }
+    if (els.slotFxFall) els.slotFxFall.textContent = '';
+  }
+
+  function slotSpawnFallItem() {
+    if (!els.slotFxFall) return;
+    const el = document.createElement('span');
+    const isSeven = Math.random() < 0.5;
+    const size = Math.round(24 + Math.random() * 28);
+    el.className = 'slot-fall-item ' + (isSeven ? 'slot-fall-seven' : 'slot-fall-coin');
+    el.textContent = isSeven ? '7' : '₽';
+    if (isSeven) {
+      el.style.fontSize = size + 'px';
+    } else {
+      const coin = Math.round(size * 1.15);
+      el.style.width = coin + 'px';
+      el.style.height = coin + 'px';
+      el.style.fontSize = Math.round(size * 0.62) + 'px';
+    }
+    el.style.left = Math.round(Math.random() * 100) + 'vw';
+    el.style.animationDuration = (2.2 + Math.random() * 2.2).toFixed(2) + 's';
+    el.style.setProperty('--dx', Math.round((Math.random() - 0.5) * 180) + 'px');
+    el.style.setProperty('--rot', ((Math.random() < 0.5 ? -1 : 1) * Math.round(240 + Math.random() * 480)) + 'deg');
+    el.addEventListener('animationend', () => { try { el.remove(); } catch (e) { /* ok */ } });
+    els.slotFxFall.appendChild(el);
+  }
+
+  function startSlotFalling() {
+    slotStopFalling();
+    for (let i = 0; i < 14; i += 1) slotSpawnFallItem();
+    slotFallTimer = setInterval(() => {
+      if (!els.slotFxFall || els.slotFx.hidden) return;
+      if (els.slotFxFall.childElementCount > 120) return;
+      for (let i = 0; i < 2; i += 1) slotSpawnFallItem();
+    }, 90);
+  }
+
+  function closeSlotEffect() {
+    if (!els.slotFx) return;
+    slotStopFalling();
+    document.body.classList.remove('slot-shake');
+    const v = els.slotFxVideo;
+    if (v) {
+      try { v.pause(); } catch (e) { /* ok */ }
+      v.onended = null;
+      v.onloadedmetadata = null;
+      v.classList.remove('alpha-fallback');
+      v.removeAttribute('src');
+      v.textContent = '';
+      try { v.load(); } catch (e) { /* ok */ }
+    }
+    els.slotFx.hidden = true;
+    els.slotFx.classList.remove('fruit', 'jackpot');
+    slotFxActive = false;
+    initSlotMachine();
+  }
+
+  function openSlotEffect(kind) {
+    if (!els.slotFx || !els.slotFxVideo) return;
+    closeSlotEffect();
+    const v = els.slotFxVideo;
+    slotFxActive = true;
+    els.slotFx.hidden = false;
+    els.slotFx.classList.add(kind === 'jackpot' ? 'jackpot' : 'fruit');
+    v.textContent = '';
+    if (kind === 'jackpot') {
+      const src = document.createElement('source');
+      src.src = SLOT_JACKPOT_VIDEO;
+      src.type = 'video/mp4';
+      v.appendChild(src);
+      document.body.classList.add('slot-shake');
+      startSlotFalling();
+    } else {
+      const pick = SLOT_FRUIT_VIDEOS[Math.floor(Math.random() * SLOT_FRUIT_VIDEOS.length)] || SLOT_FRUIT_VIDEOS[0];
+      const s1 = document.createElement('source');
+      s1.src = pick.webm;
+      s1.type = 'video/webm';
+      const s2 = document.createElement('source');
+      s2.src = pick.mp4;
+      s2.type = 'video/mp4';
+      v.appendChild(s1);
+      v.appendChild(s2);
+    }
+    v.onloadedmetadata = () => {
+      if (kind !== 'fruit') return;
+      const src = v.currentSrc || '';
+      v.classList.toggle('alpha-fallback', /\.mp4(\?|$)/i.test(src));
+    };
+    v.onended = () => { closeSlotEffect(); };
+    v.volume = wheelVolume();
+    v.muted = false;
+    try { v.currentTime = 0; } catch (e) { /* ok */ }
+    try { v.load(); } catch (e) { /* ok */ }
+    const p = v.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        if (!slotFxActive) return;
+        try { v.muted = true; v.play().catch(() => {}); } catch (e) { /* ok */ }
+      });
+    }
+  }
+
+  if (els.slotLever) els.slotLever.addEventListener('click', pullSlotLever);
+  if (els.slotFx) els.slotFx.addEventListener('click', closeSlotEffect);
+  initSlotMachine();
+
   // ------------------------------------------------------------------ Проверка микрофона/камеры в настройках
   let callTestStream = null;
 
@@ -6287,6 +6516,7 @@
     if (e.key !== 'Escape') return;
     if (els.msgMenu && !els.msgMenu.hidden) { closeMessageMenu(); return; }
     if (state.editing) { cancelEditMessage(false); return; }
+    if (els.slotFx && !els.slotFx.hidden) { closeSlotEffect(); return; }
     if (state.wheelEffectActive) return;
 
     if (els.imgViewer && !els.imgViewer.hidden) { closeImageViewer(); return; }
