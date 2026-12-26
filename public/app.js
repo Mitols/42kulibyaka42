@@ -5984,6 +5984,9 @@
     if (els.slotFxVideo) {
       try { els.slotFxVideo.volume = vol; } catch (e) { /* ok */ }
     }
+    if (slotPushAudio) {
+      try { slotPushAudio.volume = vol; } catch (e) { /* ok */ }
+    }
   }
 
   function playWheelAudio(src, opts) {
@@ -6262,48 +6265,26 @@
     return wheelVolume();
   }
 
+  let slotPushAudio = null;
   function slotPushSound() {
     try {
-      const ctx = ensureAudio();
-      if (!ctx) return;
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-      const vol = slotVolume();
-      if (vol <= 0.001) return;
-      const t0 = ctx.currentTime;
-      // короткий щелчок-хруст механизма, затем скольжение ручки вниз
-      const len = Math.floor(ctx.sampleRate * 0.09);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i += 1) {
-        const env = Math.pow(1 - i / len, 2.2);
-        data[i] = (Math.random() * 2 - 1) * env * 0.55;
+      if (!slotPushAudio) {
+        slotPushAudio = new Audio('media/casino/lever-pull.mp3');
+        slotPushAudio.preload = 'auto';
       }
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const filt = ctx.createBiquadFilter();
-      filt.type = 'bandpass';
-      filt.frequency.setValueAtTime(1500, t0);
-      filt.frequency.exponentialRampToValueAtTime(420, t0 + 0.09);
-      filt.Q.value = 1.4;
-      const g1 = ctx.createGain();
-      g1.gain.setValueAtTime(0.35 * vol, t0);
-      src.connect(filt).connect(g1).connect(ctx.destination);
-      src.start(t0);
-      // низкий «дёрг» рычага
-      const osc = ctx.createOscillator();
-      const g2 = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(240, t0);
-      osc.frequency.exponentialRampToValueAtTime(72, t0 + 0.26);
-      g2.gain.setValueAtTime(0.0001, t0);
-      g2.gain.exponentialRampToValueAtTime(0.22 * vol, t0 + 0.02);
-      g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
-      osc.connect(g2).connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.37);
-      // металлический звон пружины в конце хода
-      tone(980, 0.12, 0.05, 0.26, 'square');
-      tone(1480, 0.16, 0.035, 0.28, 'sine');
+      const a = slotPushAudio;
+      a.volume = slotVolume();
+      try { a.currentTime = 0; } catch (e) { /* ok */ }
+      const pr = a.play();
+      if (pr && typeof pr.catch === 'function') {
+        pr.catch(() => {
+          try {
+            const clone = new Audio('media/casino/lever-pull.mp3');
+            clone.volume = slotVolume();
+            clone.play().catch(() => {});
+          } catch (e) { /* ok */ }
+        });
+      }
     } catch (e) { /* звук не критичен */ }
   }
 
@@ -6322,33 +6303,18 @@
         const vol = slotVolume();
         if (vol <= 0.001) return;
         const t0 = ctx.currentTime;
-        const len = Math.floor(ctx.sampleRate * 0.022);
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < len; i += 1) {
-          const env = Math.pow(1 - i / len, 1.8);
-          data[i] = (Math.random() * 2 - 1) * env;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        const filt = ctx.createBiquadFilter();
-        filt.type = 'bandpass';
-        filt.frequency.value = 1900 + Math.random() * 500;
-        filt.Q.value = 2.5;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.24 * vol, t0);
-        src.connect(filt).connect(g).connect(ctx.destination);
-        src.start(t0);
+        // мягкий деревянно-механический «тик» барабана (тон + короткий щелчок фильтром)
         const osc = ctx.createOscillator();
         const g2 = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(320 + Math.random() * 60, t0);
-        osc.frequency.exponentialRampToValueAtTime(180, t0 + 0.03);
-        g2.gain.setValueAtTime(0.06 * vol, t0);
-        g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.035);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(260 + Math.random() * 50, t0);
+        osc.frequency.exponentialRampToValueAtTime(130, t0 + 0.035);
+        g2.gain.setValueAtTime(0.12 * vol, t0);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.045);
         osc.connect(g2).connect(ctx.destination);
         osc.start(t0);
-        osc.stop(t0 + 0.04);
+        osc.stop(t0 + 0.05);
+        tone(1900 + Math.random() * 300, 0.03, 0.025, 0, 'square');
       } catch (e) { /* ok */ }
     };
     click();

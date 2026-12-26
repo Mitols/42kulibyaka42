@@ -2783,35 +2783,47 @@ body.wheel-shake .modal-card {
 }
 .slot-lever {
   position: absolute;
-  right: -64px;
+  right: -46px;
   top: 50%;
-  width: 74px;
-  height: 236px;
+  width: 96px;
+  height: 250px;
   padding: 0;
   border: 0;
   background: transparent;
   transform: translateY(-50%);
   cursor: pointer;
-  overflow: hidden;
+  overflow: visible;
   -webkit-tap-highlight-color: transparent;
 }
 .slot-lever:disabled { cursor: default; opacity: 0.72; }
 .slot-lever-post {
   position: absolute;
   z-index: 2;
-  bottom: 14px;
+  bottom: 12px;
   left: 50%;
-  width: 38px;
-  height: 34px;
-  margin-left: -19px;
-  border-radius: 8px 8px 5px 5px;
+  width: 40px;
+  height: 44px;
+  margin-left: -20px;
+  border-radius: 9px 9px 6px 6px;
   background: linear-gradient(180deg, #ececec, #8b8b8b 55%, #4f4f4f);
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.45);
+}
+.slot-lever-post::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 24px;
+  height: 12px;
+  margin-left: -12px;
+  border-radius: 12px 12px 0 0;
+  background: #232323;
+  box-shadow: inset 0 -3px 3px rgba(0, 0, 0, 0.6);
 }
 .slot-lever-arm {
   position: absolute;
   z-index: 1;
-  bottom: 44px;
+  bottom: 46px;
   left: 50%;
   width: 14px;
   height: 150px;
@@ -2820,8 +2832,8 @@ body.wheel-shake .modal-card {
   background: linear-gradient(90deg, #7a7a7a, #f5f5f5 45%, #8d8d8d);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
   transform-origin: 50% 100%;
-  transform: rotate(0deg);
-  transition: transform 0.28s cubic-bezier(0.22, 0.9, 0.3, 1.15);
+  transform: rotate(-6deg);
+  transition: transform 0.3s cubic-bezier(0.22, 0.9, 0.3, 1.15);
 }
 .slot-lever:hover .slot-lever-arm { filter: brightness(1.08); }
 .slot-lever.pulled .slot-lever-arm {
@@ -2839,12 +2851,12 @@ body.wheel-shake .modal-card {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
 }
 @keyframes slotLeverPull {
-  0% { transform: translateY(0) rotate(-2deg); }
-  18% { transform: translateY(-4px) rotate(-4deg); }
-  55% { transform: translateY(var(--lever-travel, 60px)) rotate(6deg); }
-  70% { transform: translateY(calc(var(--lever-travel, 60px) - 12px)) rotate(4deg); }
-  84% { transform: translateY(var(--lever-travel, 60px)) rotate(6deg); }
-  100% { transform: translateY(var(--lever-travel, 60px)) rotate(6deg); }
+  0% { transform: rotate(-6deg); }
+  14% { transform: rotate(-10deg); }
+  42% { transform: rotate(24deg); }
+  58% { transform: rotate(17deg); }
+  72% { transform: rotate(23deg); }
+  100% { transform: rotate(-6deg); }
 }
 .slot-result {
   margin: 10px auto 2px;
@@ -2980,11 +2992,12 @@ body.slot-shake #bg-video-auth {
 }
 @media (max-width: 560px) {
   .slot-stage { padding-right: 50px; }
-  .slot-machine { --slot-h: 154px; --lever-travel: 48px; }
-  .slot-lever { right: -46px; width: 62px; height: 198px; }
-  .slot-lever-arm { height: 122px; bottom: 38px; width: 12px; margin-left: -6px; }
+  .slot-machine { --slot-h: 154px; }
+  .slot-lever { right: -40px; width: 76px; height: 210px; }
+  .slot-lever-arm { height: 124px; bottom: 38px; width: 12px; margin-left: -6px; }
   .slot-lever-knob { width: 30px; height: 30px; margin-left: -15px; top: -13px; }
-  .slot-lever-post { height: 30px; bottom: 11px; width: 32px; margin-left: -16px; }
+  .slot-lever-post { height: 36px; bottom: 10px; width: 34px; margin-left: -17px; }
+  .slot-lever-post::before { width: 22px; height: 11px; margin-left: -11px; top: -8px; }
   .slot-top-deco { font-size: 20px; padding-bottom: 8px; }
   .slot-top-seven { height: 30px; }
   .slot-symbol { font-size: 56px; }
