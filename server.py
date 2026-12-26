@@ -936,6 +936,7 @@ async def send_welcome(ws, entry):
             "users": public_users(),
             "groups": public_groups(),
             "chessGames": chess_games_for(entry["name"]),
+            "admin": is_admin_entry(entry),
         },
     )
 
@@ -2217,10 +2218,169 @@ async def handle_chess(ws, me, msg):
         return
 
 
+# ------------------------------------------------------------------------ Админ
+# Доступ только у одного аккаунта: mitols с юзернеймом @42424242.
+# Все админ-запросы строго на чтение: ничего не меняют в базе, никого не уведомляют.
+
+ADMIN_NAME_KEY = "mitols"
+ADMIN_USERNAME = "@42424242"
+
+
+def is_admin_entry(entry):
+    if not isinstance(entry, dict):
+        return False
+    if find_user_key(str(entry.get("name") or "")) == ADMIN_NAME_KEY:
+        return True
+    return (str(entry.get("username") or "")).casefold() == ADMIN_USERNAME
+
+
+def is_admin_name(name):
+    return is_admin_entry(db["users"].get(find_user_key(str(name or ""))))
+
+
+def admin_users_payload():
+    out = []
+    for entry in db["users"].values():
+        name = entry["name"]
+        out.append(
+            {
+                "name": name,
+                "username": entry.get("username", ""),
+                "email": entry.get("email", ""),
+                "avatar": entry.get("avatar", ""),
+                "online": name in connections,
+                "lastSeen": int(entry.get("lastSeen", 0) or 0),
+                "created": int(entry.get("created", 0) or 0),
+                "friends": len(entry.get("friends") or []),
+            }
+        )
+    out.sort(key=lambda u: u["name"].casefold())
+    return out
+
+
+def admin_last_text(m):
+    text = str(m.get("text") or "").strip()
+    if text:
+        return text
+    att = m.get("attachment") or {}
+    if isinstance(att, dict) and att:
+        return "📎 " + str(att.get("name") or "вложение")
+    return ""
+
+
+def admin_dialogs_payload(user):
+    dialogs = {}
+    for m in db["messages"]:
+        if not isinstance(m, dict):
+            continue
+        ts = int(m.get("ts") or 0)
+        gid = m.get("groupId")
+        if gid:
+            grp = db["groups"].get(gid) or {}
+            members = grp.get("members") or []
+            if user not in members and m.get("from") != user:
+                continue
+            key = "g:" + str(gid)
+            d = dialogs.get(key)
+            if d is None:
+                d = dialogs[key] = {
+                    "kind": "group",
+                    "id": gid,
+                    "name": grp.get("name") or "Группа",
+                    "members": len(members),
+                    "count": 0,
+                    "lastTs": 0,
+                    "lastText": "",
+                }
+            d["count"] += 1
+            if ts >= d["lastTs"]:
+                d["lastTs"] = ts
+                d["lastText"] = admin_last_text(m)
+            continue
+        frm, to = m.get("from"), m.get("to")
+        if frm == user and to and to != user:
+            other = to
+        elif to == user and frm and frm != user:
+            other = frm
+        else:
+            continue
+        key = "u:" + other
+        d = dialogs.get(key)
+        if d is None:
+            d = dialogs[key] = {
+                "kind": "user",
+                "with": other,
+                "name": other,
+                "count": 0,
+                "lastTs": 0,
+                "lastText": "",
+            }
+        d["count"] += 1
+        if ts >= d["lastTs"]:
+            d["lastTs"] = ts
+            d["lastText"] = admin_last_text(m)
+    out = list(dialogs.values())
+    out.sort(key=lambda d: (-d["lastTs"], str(d.get("name") or "").casefold()))
+    return out
+
+
+def admin_thread_messages(user, peer=None, group_id=None, limit=500):
+    out = []
+    if group_id:
+        for m in db["messages"]:
+            if isinstance(m, dict) and m.get("groupId") == group_id:
+                out.append(m)
+    elif peer:
+        for m in db["messages"]:
+            if not isinstance(m, dict) or m.get("groupId"):
+                continue
+            a, b = m.get("from"), m.get("to")
+            if (a == user and b == peer) or (a == peer and b == user):
+                out.append(m)
+    out.sort(key=lambda m: int(m.get("ts") or 0))
+    return out[-limit:]
+
+
+async def handle_admin(ws, me, msg):
+    if not is_admin_name(me):
+        await send_json(ws, {"type": "admin_error", "error": "forbidden"})
+        return
+    kind = msg.get("type")
+    if kind == "admin-users":
+        await send_json(ws, {"type": "admin_users", "users": admin_users_payload()})
+        return
+    user = resolve_user(msg.get("user"))
+    if not user:
+        await send_json(ws, {"type": "admin_error", "error": "not_found"})
+        return
+    if kind == "admin-dialogs":
+        await send_json(ws, {"type": "admin_dialogs", "user": user, "dialogs": admin_dialogs_payload(user)})
+        return
+    if kind == "admin-messages":
+        group_id = msg.get("groupId")
+        if group_id:
+            if resolve_group(group_id) is None:
+                await send_json(ws, {"type": "admin_error", "error": "not_found"})
+                return
+            gid = str(group_id)
+            msgs = admin_thread_messages(user, group_id=gid)
+            await send_json(ws, {"type": "admin_messages", "user": user, "kind": "group", "groupId": gid, "messages": msgs})
+            return
+        peer = resolve_user(msg.get("with"))
+        if not peer or peer == user:
+            await send_json(ws, {"type": "admin_error", "error": "not_found"})
+            return
+        msgs = admin_thread_messages(user, peer=peer)
+        await send_json(ws, {"type": "admin_messages", "user": user, "kind": "user", "with": peer, "messages": msgs})
+
+
 async def handle_message(ws, me, msg):
     kind = msg.get("type")
     if kind == "upload":
         await handle_upload(ws, me, msg)
+        return
+    if isinstance(kind, str) and kind.startswith("admin-"):
+        await handle_admin(ws, me, msg)
         return
     if kind in ("message", "history", "typing", "message-edit", "message-delete"):
         await handle_chat(ws, me, msg)

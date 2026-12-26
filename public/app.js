@@ -222,6 +222,14 @@
     slotFx: $('slot-fx'),
     slotFxFall: $('slot-fx-fall'),
     slotFxVideo: $('slot-fx-video'),
+    adminTab: $('settings-tab-admin'),
+    adminUsers: $('admin-users'),
+    adminNote: $('admin-note'),
+    adminDialogs: $('admin-dialogs'),
+    adminThread: $('admin-thread'),
+    adminThreadTitle: $('admin-thread-title'),
+    adminMessages: $('admin-messages'),
+    adminThreadBack: $('admin-thread-back'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -284,6 +292,11 @@
     ringOn: true,
     pendingAvatar: undefined,
     settingsSection: 'profile',
+    isAdmin: false,
+    adminUsersList: [],
+    adminUser: null,
+    adminDialogsList: [],
+    adminThread: null,
     profSavedTimer: null,
     speakerOff: false,
     addTargetGroupId: null,
@@ -1104,6 +1117,19 @@
       case 'password_error':
         onPasswordError(msg.error);
         break;
+      case 'admin_users':
+        onAdminUsers(msg);
+        break;
+      case 'admin_dialogs':
+        onAdminDialogs(msg);
+        break;
+      case 'admin_messages':
+        onAdminMessages(msg);
+        break;
+      case 'admin_error':
+        if (msg.error === 'forbidden') showToast('Недостаточно прав');
+        else showToast('Не удалось загрузить данные');
+        break;
       case 'history':
         onHistory(msg);
         break;
@@ -1266,6 +1292,9 @@
     state.friendRequests = Array.isArray(msg.friendRequests) ? msg.friendRequests : [];
     state.friendOut = new Set(msg.friendOut || []);
     state.chessGames = new Map((msg.chessGames || []).map((g) => [g.id, g]));
+    state.isAdmin = !!msg.admin;
+    if (els.adminTab) els.adminTab.hidden = !state.isAdmin;
+    if (!state.isAdmin) adminReset();
     loadUnread();
     updateTitleBadge();
 
@@ -4490,8 +4519,231 @@
     if (els.profBioCount && els.profBio) els.profBioCount.textContent = String(els.profBio.value.length);
   }
 
+  // ------------------------------------------------------------------ Админ-панель (только для администратора)
+  function adminReset() {
+    state.adminUsersList = [];
+    state.adminUser = null;
+    state.adminDialogsList = [];
+    state.adminThread = null;
+    if (els.adminTab && !state.isAdmin) els.adminTab.hidden = true;
+    renderAdminAll();
+  }
+
+  function loadAdminUsers() {
+    if (!state.isAdmin) return;
+    wsSend({ type: 'admin-users' });
+  }
+
+  function onAdminUsers(msg) {
+    if (!state.isAdmin) return;
+    state.adminUsersList = Array.isArray(msg.users) ? msg.users : [];
+    if (state.adminUser && !state.adminUsersList.some((u) => u.name === state.adminUser)) {
+      state.adminUser = null;
+      state.adminDialogsList = [];
+      state.adminThread = null;
+    }
+    renderAdminAll();
+  }
+
+  function renderAdminUsers() {
+    const box = els.adminUsers;
+    if (!box) return;
+    box.textContent = '';
+    const list = state.adminUsersList || [];
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'admin-empty';
+      empty.textContent = 'Пока нет пользователей';
+      box.appendChild(empty);
+      return;
+    }
+    for (const u of list) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'admin-user' + (state.adminUser === u.name ? ' active' : '');
+      item.dataset.name = u.name;
+      const av = document.createElement('div');
+      av.className = 'avatar';
+      paintAvatar(av, u.name, u.avatar || '');
+      if (u.online) addDot(av, true);
+      const meta = document.createElement('div');
+      meta.className = 'admin-user-meta';
+      const nm = document.createElement('div');
+      nm.className = 'admin-user-name';
+      nm.textContent = u.name;
+      const sub = document.createElement('div');
+      sub.className = 'admin-user-sub';
+      sub.textContent = [u.username || '', u.online ? 'в сети' : 'не в сети'].filter(Boolean).join(' · ');
+      meta.append(nm, sub);
+      item.append(av, meta);
+      item.addEventListener('click', () => selectAdminUser(u.name));
+      box.appendChild(item);
+    }
+  }
+
+  function selectAdminUser(name) {
+    if (!state.isAdmin || !name) return;
+    state.adminUser = name;
+    state.adminDialogsList = [];
+    state.adminThread = null;
+    renderAdminAll();
+    wsSend({ type: 'admin-dialogs', user: name });
+  }
+
+  function onAdminDialogs(msg) {
+    if (!state.isAdmin || state.adminUser !== msg.user) return;
+    state.adminDialogsList = Array.isArray(msg.dialogs) ? msg.dialogs : [];
+    state.adminThread = null;
+    renderAdminAll();
+  }
+
+  function renderAdminDialogs() {
+    const box = els.adminDialogs;
+    if (!box) return;
+    box.textContent = '';
+    const list = state.adminDialogsList || [];
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'admin-empty';
+      empty.textContent = 'Переписок нет';
+      box.appendChild(empty);
+      return;
+    }
+    for (const d of list) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'admin-dialog';
+      const title = document.createElement('div');
+      title.className = 'admin-dialog-name';
+      title.textContent = d.kind === 'group' ? `${d.name} · группа (${d.members})` : d.with;
+      const sub = document.createElement('div');
+      sub.className = 'admin-dialog-sub';
+      const last = String(d.lastText || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+      sub.textContent = `${d.lastTs ? fmtTime(d.lastTs) + ' · ' : ''}${last}`;
+      const cnt = document.createElement('div');
+      cnt.className = 'admin-dialog-count';
+      cnt.textContent = String(d.count || 0);
+      item.append(title, sub, cnt);
+      item.addEventListener('click', () => openAdminThread(d));
+      box.appendChild(item);
+    }
+  }
+
+  function openAdminThread(d) {
+    if (!state.isAdmin || !state.adminUser || !d) return;
+    state.adminThread = d;
+    renderAdminMain();
+    if (els.adminMessages) {
+      els.adminMessages.textContent = '';
+      const wait = document.createElement('div');
+      wait.className = 'admin-empty';
+      wait.textContent = 'Загрузка…';
+      els.adminMessages.appendChild(wait);
+    }
+    if (d.kind === 'group') wsSend({ type: 'admin-messages', user: state.adminUser, groupId: d.id });
+    else wsSend({ type: 'admin-messages', user: state.adminUser, with: d.with });
+  }
+
+  function onAdminMessages(msg) {
+    if (!state.isAdmin) return;
+    const t = state.adminThread;
+    if (!t || state.adminUser !== msg.user) return;
+    if (t.kind === 'group' ? msg.groupId !== t.id : msg.with !== t.with) return;
+    t.messages = Array.isArray(msg.messages) ? msg.messages : [];
+    renderAdminThreadMessages(t.messages);
+  }
+
+  function renderAdminThreadMessages(list) {
+    const box = els.adminMessages;
+    if (!box) return;
+    box.textContent = '';
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'admin-empty';
+      empty.textContent = 'Сообщений нет';
+      box.appendChild(empty);
+      return;
+    }
+    const thread = state.adminThread;
+    let lastDay = '';
+    for (const m of list) {
+      const dk = dayKey(m.ts);
+      if (dk !== lastDay) {
+        const sep = document.createElement('div');
+        sep.className = 'admin-day';
+        sep.textContent = dayLabel(m.ts);
+        box.appendChild(sep);
+        lastDay = dk;
+      }
+      const row = document.createElement('div');
+      if (m.system) {
+        row.className = 'admin-msg system';
+        row.textContent = m.text || '';
+        box.appendChild(row);
+        continue;
+      }
+      row.className = 'admin-msg' + (thread && m.from === state.adminUser ? ' from-user' : '');
+      const head = document.createElement('div');
+      head.className = 'admin-msg-head';
+      const who = document.createElement('span');
+      who.className = 'admin-msg-author';
+      who.textContent = m.from || '—';
+      who.style.color = `hsl(${hashHue(m.from)} 78% 62%)`;
+      const when = document.createElement('span');
+      when.className = 'admin-msg-time';
+      when.textContent = fmtTime(m.ts) + (m.edited ? ' · изменено' : '');
+      head.append(who, when);
+      row.appendChild(head);
+      if (m.text) {
+        const text = document.createElement('div');
+        text.className = 'admin-msg-text';
+        text.textContent = m.text;
+        row.appendChild(text);
+      }
+      if (m.attachment) row.appendChild(buildAttachmentNode(m.attachment));
+      box.appendChild(row);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderAdminMain() {
+    if (!els.adminNote) return;
+    const hasUser = !!state.adminUser;
+    els.adminNote.hidden = hasUser;
+    if (!hasUser) {
+      els.adminNote.textContent = 'Выберите пользователя слева.';
+      els.adminDialogs.hidden = true;
+      els.adminThread.hidden = true;
+      return;
+    }
+    const thread = state.adminThread;
+    els.adminDialogs.hidden = !!thread;
+    els.adminThread.hidden = !thread;
+    if (thread && els.adminThreadTitle) {
+      els.adminThreadTitle.textContent = thread.kind === 'group'
+        ? `Группа «${thread.name}»`
+        : `${state.adminUser} ↔ ${thread.with}`;
+    }
+  }
+
+  function renderAdminAll() {
+    if (!els.adminUsers) return;
+    renderAdminUsers();
+    renderAdminDialogs();
+    renderAdminMain();
+  }
+
+  if (els.adminThreadBack) {
+    els.adminThreadBack.addEventListener('click', () => {
+      state.adminThread = null;
+      renderAdminMain();
+    });
+  }
+
   function setSettingsSection(section) {
-    const sec = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'about'].includes(section) ? section : 'profile';
+    const allowed = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'about'];
+    if (state.isAdmin) allowed.push('admin');
+    const sec = allowed.includes(section) ? section : 'profile';
     state.settingsSection = sec;
     els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
     els.settingsPanes.forEach((p) => { p.hidden = p.dataset.pane !== sec; });
@@ -4502,6 +4754,7 @@
     if (sec === 'wheel') { drawWheel(); renderWheelLegend(); }
     if (sec === 'casino') initSlotMachine();
     if (sec === 'sound') syncSoundControls();
+    if (sec === 'admin') { renderAdminAll(); loadAdminUsers(); }
   }
 
   function openSettings(section) {
