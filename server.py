@@ -68,11 +68,8 @@ ACHIEVEMENTS = {
     "wheel_cats": {"title": "мяу", "desc": "Выбей котиков в колесе"},
     "casino_777": {"title": "777", "desc": "Выбей 777 в Казинаке"},
     "messages_100": {"title": "основа развития человека", "desc": "Напиши 100 сообщений"},
-    "messages_1000": {"title": "летописец", "desc": "Напиши 1000 сообщений"},
     "first_friend": {"title": "не один на свете", "desc": "Добавь первого друга"},
     "first_group": {"title": "коллектив", "desc": "Создай первую группу"},
-    "first_voice": {"title": "голос поколения", "desc": "Отправь голосовое сообщение"},
-    "first_circle": {"title": "в кадре", "desc": "Отправь видеокружок"},
 }
 MIN_PASSWORD = 4
 MAX_PASSWORD = 128
@@ -1358,8 +1355,6 @@ def count_message_awards(me):
     awarded = []
     if cnt >= 100 and award_achievement(entry, "messages_100"):
         awarded.append("messages_100")
-    if cnt >= 1000 and award_achievement(entry, "messages_1000"):
-        awarded.append("messages_1000")
     return awarded
 
 

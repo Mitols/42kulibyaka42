@@ -138,6 +138,7 @@
     profBioCount: $('prof-bio-count'),
     profSave: $('prof-save'),
     profSavedNote: $('prof-saved-note'),
+    profAch: $('prof-ach'),
     themeGrid: $('theme-grid'),
     accentRow: $('accent-row'),
     fontSizeGrid: $('font-size-grid'),
@@ -493,11 +494,8 @@
     { id: 'wheel_cats', icon: '🐱', title: 'мяу', desc: 'Выбей котиков в колесе' },
     { id: 'casino_777', icon: '🎰', title: '777', desc: 'Выбей 777 в Казинаке' },
     { id: 'messages_100', icon: '💬', title: 'основа развития человека', desc: 'Напиши 100 сообщений' },
-    { id: 'messages_1000', icon: '📜', title: 'летописец', desc: 'Напиши 1000 сообщений' },
     { id: 'first_friend', icon: '🤝', title: 'не один на свете', desc: 'Добавь первого друга' },
     { id: 'first_group', icon: '👥', title: 'коллектив', desc: 'Создай первую группу' },
-    { id: 'first_voice', icon: '🎤', title: 'голос поколения', desc: 'Отправь голосовое сообщение' },
-    { id: 'first_circle', icon: '🎥', title: 'в кадре', desc: 'Отправь видеокружок' },
   ];
 
   const pendingAchievements = new Set();
@@ -539,7 +537,10 @@
   }
 
   function renderAchievementsIfOpen() {
-    if (state.settingsSection === 'achievements' && els.settingsModal && !els.settingsModal.hidden) renderAchievementsPane();
+    const open = els.settingsModal && !els.settingsModal.hidden;
+    if (!open) return;
+    if (state.settingsSection === 'achievements') renderAchievementsPane();
+    if (state.settingsSection === 'profile') renderSettingsProfileAch();
   }
 
   function renderAchievementsPane() {
@@ -579,10 +580,18 @@
   }
 
   function renderProfileAchievements(isMe, u) {
-    const box = els.profileAch;
+    const own = isMe ? (state.achievements || {}) : ((u && u.achievements && typeof u.achievements === 'object') ? u.achievements : {});
+    paintAchievements(els.profileAch, own);
+  }
+
+  function renderSettingsProfileAch() {
+    if (!els.profAch) return;
+    paintAchievements(els.profAch, state.achievements || {});
+  }
+
+  function paintAchievements(box, own) {
     if (!box) return;
     box.textContent = '';
-    const own = isMe ? (state.achievements || {}) : ((u && u.achievements && typeof u.achievements === 'object') ? u.achievements : {});
     const earned = ACHIEVEMENTS.filter((a) => Object.prototype.hasOwnProperty.call(own, a.id));
     if (!earned.length) {
       const empty = document.createElement('div');
@@ -2651,8 +2660,6 @@
   function sendAttachmentMessage(attachment) {
     const peer = state.peer;
     if (!peer) return;
-    if (attachment && attachment.kind === 'voice') unlockAchievement('first_voice');
-    if (attachment && attachment.kind === 'circle') unlockAchievement('first_circle');
     if (state.editing) {
       state.editing = null;
       if (els.editBar) els.editBar.hidden = true;
@@ -5472,6 +5479,7 @@
     if (sec === 'casino') initSlotMachine();
     if (sec === 'sound') syncSoundControls();
     if (sec === 'achievements') renderAchievementsPane();
+    if (sec === 'profile') renderSettingsProfileAch();
     if (sec === 'admin') { renderAdminAll(); loadAdminUsers(); }
   }
 

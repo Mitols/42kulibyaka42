@@ -430,12 +430,15 @@
           <label class="settings-label" for="prof-bio">О себе</label>
           <textarea id="prof-bio" class="settings-input" rows="3" maxlength="200" placeholder="Расскажите о себе…"></textarea>
           <div class="field-note"><span id="prof-bio-count">0</span> / 200</div>
-          <div class="settings-actions">
-            <button type="button" id="prof-save" class="btn primary">Сохранить</button>
-            <span id="prof-saved-note" class="settings-saved" hidden>Сохранено</span>
-          </div>
-        </div>
-        <div class="settings-pane" data-pane="appearance" hidden>
+    <div class="settings-actions">
+      <button type="button" id="prof-save" class="btn primary">Сохранить</button>
+      <span id="prof-saved-note" class="settings-saved" hidden>Сохранено</span>
+    </div>
+    <div class="settings-label">Достижения</div>
+    <div class="field-note">Видны другим пользователям в вашем профиле.</div>
+    <div class="profile-ach" id="prof-ach"></div>
+  </div>
+  <div class="settings-pane" data-pane="appearance" hidden>
           <h2 class="pane-title">Оформление</h2>
           <div class="settings-label">Тема</div>
           <div class="theme-grid" id="theme-grid">
@@ -599,7 +602,7 @@
         </div>
         <div class="settings-pane" data-pane="achievements" hidden>
           <h2 class="pane-title">Достижения</h2>
-          <p class="settings-text" id="ach-summary">Получено 0 из 15</p>
+          <p class="settings-text" id="ach-summary">Получено 0 из 12</p>
           <p class="settings-text">Достижения видны и в вашем профиле — их могут посмотреть другие пользователи.</p>
           <div class="ach-list" id="ach-list"></div>
         </div>
@@ -766,6 +769,6 @@
   </div>
 
   <script src="chess.js"></script>
-  <script src="app.js?v=20261226m"></script>
+  <script src="app.js?v=20261226n"></script>
 </body>
 </html>
