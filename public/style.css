@@ -2782,7 +2782,8 @@ body.wheel-shake .modal-card {
   filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.28));
 }
 .slot-lever {
-  --lever-travel: 90px;
+  --lever-rest: 146px;
+  --lever-travel: 135px;
   position: absolute;
   right: -46px;
   top: 50%;
@@ -2799,56 +2800,37 @@ body.wheel-shake .modal-card {
 .slot-lever:disabled { cursor: default; opacity: 0.72; }
 .slot-lever-post {
   position: absolute;
-  z-index: 3;
+  z-index: 1;
+  left: 50px;
   bottom: 0;
-  left: 50%;
-  width: 48px;
-  height: 56px;
-  margin-left: -24px;
-  box-sizing: border-box;
-  border: 3px solid #985a0e;
-  border-radius: 16px 16px 18px 18px;
-  background: linear-gradient(180deg, #ffe24c 0%, #ffd23a 22%, #f3b620 55%, #de941a 82%, #c27a12 100%);
-  box-shadow: inset 0 3px 0 rgba(255, 247, 190, 0.75), inset -5px 0 0 rgba(170, 90, 10, 0.28), 0 5px 10px rgba(0, 0, 0, 0.45);
+  width: 14px;
+  height: 42px;
+  border-radius: 0 8px 8px 0;
+  background: linear-gradient(180deg, #ffdc6e 0%, #f2c14e 45%, #d79a28 100%);
+  box-shadow: inset -2px -3px 0 rgba(140, 78, 12, 0.4), 0 3px 6px rgba(0, 0, 0, 0.4);
 }
 .slot-lever-post::before {
   content: "";
   position: absolute;
-  top: -10px;
-  left: 50%;
-  width: 30px;
-  height: 20px;
-  margin-left: -15px;
-  border-radius: 14px 14px 12px 12px / 11px 11px 13px 13px;
-  background: linear-gradient(180deg, #97590f 0%, #b26a14 55%, #a05d10 100%);
-  box-shadow: inset 0 5px 6px rgba(60, 25, 0, 0.55), inset 0 -2px 0 rgba(255, 214, 110, 0.25);
-}
-.slot-lever-post::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 17px;
-  height: 12px;
-  margin-left: -8.5px;
-  border-radius: 4px 4px 8px 8px;
-  background: linear-gradient(180deg, #ffdc48 0%, #f1b522 60%, #d8951a 100%);
-  box-shadow: inset 2px 0 0 rgba(255, 250, 200, 0.7), 0 1px 2px rgba(60, 25, 0, 0.45);
+  left: 100%;
+  bottom: 9px;
+  width: 15px;
+  height: 24px;
+  border-radius: 0 0 7px 7px;
+  background: linear-gradient(180deg, #a52b2b 0%, #8a2222 40%, #651414 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 140, 130, 0.4), inset -2px 0 0 rgba(60, 10, 10, 0.45), 0 2px 4px rgba(0, 0, 0, 0.4);
 }
 .slot-lever-arm {
   position: absolute;
   z-index: 2;
-  bottom: 40px;
-  left: 50%;
-  width: 12px;
-  height: 150px;
-  margin-left: -6px;
-  border-radius: 6px 6px 5px 5px;
-  background: linear-gradient(90deg, #ffdf47 0%, #f7e03c 16%, #fff3a8 30%, #fffdf0 44%, #faeca6 54%, #f0c838 66%, #e0a824 82%, #c9851a 100%);
-  box-shadow: 1px 0 0 rgba(150, 85, 12, 0.55), 0 2px 5px rgba(0, 0, 0, 0.35);
-  transform-origin: 50% 100%;
-  transform: rotate(-6deg);
-  transition: transform 0.3s cubic-bezier(0.22, 0.9, 0.3, 1.15);
+  left: 64px;
+  bottom: 22px;
+  width: 13px;
+  height: var(--lever-rest);
+  border-radius: 5px 5px 6px 6px;
+  background: linear-gradient(90deg, #ffd867 0%, #ffe7a0 26%, #ffefb8 44%, #ffdc72 62%, #efb532 86%, #d99f2a 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+  transition: height 0.3s cubic-bezier(0.22, 0.9, 0.3, 1.15);
 }
 .slot-lever:hover .slot-lever-arm { filter: brightness(1.08); }
 .slot-lever:hover .slot-lever-knob { filter: brightness(1.1); }
@@ -2857,31 +2839,31 @@ body.wheel-shake .modal-card {
 }
 .slot-lever-knob {
   position: absolute;
-  top: -14px;
+  top: -32px;
   left: 50%;
-  width: 40px;
-  height: 40px;
-  margin-left: -20px;
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 40% 28%, #f07ae2 0%, #dd56d2 10%, #cd3bcc 18%, rgba(175, 60, 205, 0.55) 27%, rgba(160, 50, 190, 0) 38%),
-    radial-gradient(circle at 44% 40%, #a632be 0%, #8b2cb7 25%, #762eb5 50%, #6229ae 70%, #4d249f 90%, #46229a 100%);
-  box-shadow: inset -5px -7px 10px rgba(25, 8, 70, 0.35), inset 4px 5px 9px rgba(255, 190, 255, 0.25), 0 4px 9px rgba(0, 0, 0, 0.45);
+    radial-gradient(circle at 36% 24%, rgba(255, 255, 230, 0.9) 0%, rgba(255, 246, 190, 0.55) 14%, rgba(255, 240, 170, 0) 34%),
+    radial-gradient(circle at 42% 36%, #ffe37a 0%, #ffd044 28%, #f4b424 55%, #d58e18 82%, #b47510 100%);
+  box-shadow: inset -4px -5px 8px rgba(110, 55, 0, 0.42), inset 3px 4px 6px rgba(255, 250, 205, 0.45), 0 3px 7px rgba(0, 0, 0, 0.45);
 }
 @keyframes slotLeverPull {
-  0% { transform: translateY(0) rotate(-6deg); }
-  8% { transform: translateY(calc(var(--lever-travel, 90px) * 0.53)) rotate(-6deg); }
-  17% { transform: translateY(calc(var(--lever-travel, 90px) * 0.76)) rotate(-6deg); }
-  25% { transform: translateY(calc(var(--lever-travel, 90px) * 0.93)) rotate(-6deg); }
-  33% { transform: translateY(var(--lever-travel, 90px)) rotate(-6deg); }
-  42% { transform: translateY(var(--lever-travel, 90px)) rotate(-6deg); }
-  50% { transform: translateY(calc(var(--lever-travel, 90px) * 0.84)) rotate(-6deg); }
-  59% { transform: translateY(calc(var(--lever-travel, 90px) * 0.33)) rotate(-6deg); }
-  67% { transform: translateY(calc(var(--lever-travel, 90px) * -0.12)) rotate(-6deg); }
-  76% { transform: translateY(calc(var(--lever-travel, 90px) * -0.06)) rotate(-6deg); }
-  85% { transform: translateY(calc(var(--lever-travel, 90px) * 0.03)) rotate(-6deg); }
-  93% { transform: translateY(calc(var(--lever-travel, 90px) * 0.01)) rotate(-6deg); }
-  100% { transform: translateY(0) rotate(-6deg); }
+  0% { height: var(--lever-rest, 146px); }
+  8% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px) * 0.53); }
+  17% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px) * 0.76); }
+  25% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px) * 0.93); }
+  33% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px)); }
+  42% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px)); }
+  50% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px) * 0.84); }
+  59% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px) * 0.33); }
+  67% { height: calc(var(--lever-rest, 146px) + var(--lever-travel, 135px) * 0.12); }
+  76% { height: calc(var(--lever-rest, 146px) + var(--lever-travel, 135px) * 0.06); }
+  85% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px) * 0.03); }
+  93% { height: calc(var(--lever-rest, 146px) - var(--lever-travel, 135px) * 0.01); }
+  100% { height: var(--lever-rest, 146px); }
 }
 .slot-result {
   margin: 10px auto 2px;
@@ -3018,12 +3000,11 @@ body.slot-shake #bg-video-auth {
 @media (max-width: 560px) {
   .slot-stage { padding-right: 50px; }
   .slot-machine { --slot-h: 154px; }
-  .slot-lever { --lever-travel: 76px; right: -40px; width: 76px; height: 210px; }
-  .slot-lever-arm { height: 124px; bottom: 34px; width: 10px; margin-left: -5px; }
-  .slot-lever-knob { width: 34px; height: 34px; margin-left: -17px; top: -12px; }
-  .slot-lever-post { height: 46px; bottom: 0; width: 40px; margin-left: -20px; border-width: 2.5px; border-radius: 13px 13px 15px 15px; }
-  .slot-lever-post::before { width: 25px; height: 17px; margin-left: -12.5px; top: -8px; }
-  .slot-lever-post::after { width: 14px; height: 10px; margin-left: -7px; }
+  .slot-lever { --lever-rest: 121px; --lever-travel: 112px; right: -40px; width: 76px; height: 210px; }
+  .slot-lever-post { left: 36px; width: 12px; height: 35px; border-radius: 0 7px 7px 0; }
+  .slot-lever-post::before { bottom: 8px; width: 13px; height: 20px; border-radius: 0 0 6px 6px; }
+  .slot-lever-arm { left: 48px; bottom: 19px; width: 11px; border-radius: 4px 4px 5px 5px; }
+  .slot-lever-knob { width: 27px; height: 27px; margin-left: -13.5px; top: -27px; }
   .slot-top-deco { font-size: 20px; padding-bottom: 8px; }
   .slot-top-seven { height: 30px; }
   .slot-symbol { font-size: 56px; }
