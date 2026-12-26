@@ -6480,7 +6480,7 @@
     slotTimers.push(setTimeout(() => { slotReelStopSound(2); }, 420 + durations[2]));
     slotTimers.push(setTimeout(() => {
       if (els.slotLever) els.slotLever.classList.remove('pulled');
-    }, 1180));
+    }, 1260));
     slotTimers.push(setTimeout(() => {
       stopSlotSpinSound();
       slotStopSound();
