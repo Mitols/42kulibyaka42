@@ -868,9 +868,12 @@ def public_users():
     return users
 
 
-def public_groups():
+def public_groups(user=None):
+    """Группы, видимые пользователю: только те, в которых он состоит (если user не задан — все)."""
     out = []
     for gid, g in db["groups"].items():
+        if user is not None and user not in (g.get("members") or []):
+            continue
         out.append(
             {
                 "id": gid,
@@ -934,7 +937,7 @@ async def send_welcome(ws, entry):
             "friendRequests": friend_requests_for(entry),
             "friendOut": friend_out_for(entry),
             "users": public_users(),
-            "groups": public_groups(),
+            "groups": public_groups(entry["name"]),
             "chessGames": chess_games_for(entry["name"]),
             "admin": is_admin_entry(entry),
         },
