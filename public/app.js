@@ -230,6 +230,24 @@
     adminThreadTitle: $('admin-thread-title'),
     adminMessages: $('admin-messages'),
     adminThreadBack: $('admin-thread-back'),
+    btnVoice: $('btn-voice'),
+    btnCircle: $('btn-circle'),
+    recBar: $('rec-bar'),
+    recLabel: $('rec-label'),
+    recTime: $('rec-time'),
+    recCancel: $('rec-cancel'),
+    recSend: $('rec-send'),
+    circleRec: $('circle-rec'),
+    circleRecStage: $('circle-rec-stage'),
+    circleRecVideo: $('circle-rec-video'),
+    circleRecTime: $('circle-rec-time'),
+    circleRecHint: $('circle-rec-hint'),
+    circleRecCancel: $('circle-rec-cancel'),
+    membersModal: $('members-modal'),
+    membersClose: $('members-close'),
+    membersTitle: $('members-title'),
+    membersSub: $('members-sub'),
+    membersList: $('members-list'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -1264,10 +1282,17 @@
         break;
       case 'upload_result':
         state.uploadBusy = false;
-        if (msg.attachment) sendAttachmentMessage(msg.attachment);
+        {
+          const meta = pendingUploadMeta || null;
+          pendingUploadMeta = null;
+          if (msg.attachment) {
+            sendAttachmentMessage(meta ? { ...msg.attachment, ...meta } : msg.attachment);
+          }
+        }
         break;
       case 'upload_error':
         state.uploadBusy = false;
+        pendingUploadMeta = null;
         if (msg.error === 'too_large') showToast('Файл слишком большой — максимум 25 МБ');
         else if (msg.error === 'empty') showToast('Пустой файл');
         else showToast('Не удалось загрузить файл');
@@ -1348,6 +1373,7 @@
     renderUsers();
     renderPeerHeader();
     refreshProfileIfOpen();
+    if (els.membersModal && !els.membersModal.hidden) renderGroupMembers();
   }
 
   function setConnStatus(text, offline) {
@@ -1382,6 +1408,7 @@
     syncGroupCallMembers();
     renderUsers();
     renderPeerHeader();
+    if (els.membersModal && !els.membersModal.hidden) renderGroupMembers();
   }
 
   function onGroupLeft(msg) {
@@ -1718,6 +1745,7 @@
 
   function openChat(peer) {
     if (!isPeerAvailable(peer)) return;
+    cancelRecordings();
     closeMessageMenu();
     if (state.editing) cancelEditMessage(false);
     if (els.emojiPanel && !els.emojiPanel.hidden) setEmojiPanel(false);
@@ -1740,6 +1768,7 @@
 
   function closeChat() {
     closeMessageMenu();
+    cancelRecordings();
     if (state.editing) cancelEditMessage(false);
     state.peer = null;
     els.app.classList.remove('chat-open');
@@ -1779,6 +1808,7 @@
       if (!g) return;
       paintGroupAvatar(els.peerAvatar, g.name);
       els.peerName.textContent = g.name;
+      if (els.peerOpenProfile) els.peerOpenProfile.title = 'Показать участников группы';
       const n = g.members.length;
       if (typingHere) {
         els.peerStatus.textContent = `${state.typing.name} печатает…`;
@@ -1810,6 +1840,7 @@
     paintAvatar(els.peerAvatar, name);
     addDot(els.peerAvatar, online);
     els.peerName.textContent = name;
+    if (els.peerOpenProfile) els.peerOpenProfile.title = 'Открыть профиль';
 
     if (typingHere) {
       els.peerStatus.textContent = 'печатает…';
@@ -1870,6 +1901,7 @@
       const bubble = document.createElement('div');
       const mine = m.from === state.me;
       let bubbleCls = 'msg ' + (mine ? 'out' : 'in') + (m.pending ? ' pending' : '');
+      if (m.attachment && m.attachment.kind === 'circle' && !String(m.text || '').trim()) bubbleCls += ' circle-bubble';
       if (mine && !m.pending && m.id) bubbleCls += ' editable';
       if (state.editing && state.editing.id === m.id) bubbleCls += ' editing-msg';
       bubble.className = bubbleCls;
@@ -2054,10 +2086,130 @@
     return (v / (1024 * 1024)).toFixed(1).replace('.', ',') + ' МБ';
   }
 
+  const activeMedia = new Set();
+
+  function stopOtherMedia(el) {
+    for (const other of Array.from(activeMedia)) {
+      if (other === el) continue;
+      try { other.pause(); } catch (e) { /* ok */ }
+    }
+  }
+
+  function fmtAudioDur(ms) {
+    const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  function buildVoiceNode(a) {
+    const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+    const box = document.createElement('div');
+    box.className = 'voice-msg';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'voice-play';
+    btn.title = 'Слушать';
+    btn.setAttribute('aria-label', 'Слушать голосовое сообщение');
+    btn.innerHTML = ICON_PLAY;
+    const body = document.createElement('div');
+    body.className = 'voice-body';
+    const wave = document.createElement('div');
+    wave.className = 'voice-wave';
+    let seed = 7;
+    for (const ch of String(a.url || '?')) seed = (seed * 33 + ch.charCodeAt(0)) >>> 0;
+    for (let i = 0; i < 26; i += 1) {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      const bar = document.createElement('i');
+      bar.style.height = (4 + (seed % 14)) + 'px';
+      wave.appendChild(bar);
+    }
+    const time = document.createElement('div');
+    time.className = 'voice-time';
+    const totalDur = a.dur || 0;
+    time.textContent = fmtAudioDur(totalDur);
+    body.append(wave, time);
+    const audio = document.createElement('audio');
+    audio.preload = 'metadata';
+    audio.src = a.url;
+    box.append(btn, body, audio);
+    activeMedia.add(audio);
+    const showTime = () => {
+      const cur = audio.currentTime || 0;
+      const durMs = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : totalDur;
+      if (cur > 0 || (audio.paused === false)) time.textContent = fmtAudioDur(cur * 1000) + ' / ' + fmtAudioDur(durMs);
+      else time.textContent = fmtAudioDur(totalDur);
+    };
+    const sync = () => {
+      const playing = !audio.paused && !audio.ended;
+      box.classList.toggle('playing', playing);
+      btn.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+      btn.title = playing ? 'Пауза' : 'Слушать';
+    };
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (audio.paused || audio.ended) {
+        stopOtherMedia(audio);
+        if (audio.ended) { try { audio.currentTime = 0; } catch (err) { /* ok */ } }
+        const p = audio.play();
+        if (p && p.catch) p.catch(() => { showToast('Не удалось воспроизвести запись'); });
+      } else {
+        audio.pause();
+      }
+    });
+    audio.addEventListener('play', sync);
+    audio.addEventListener('pause', sync);
+    audio.addEventListener('ended', () => { sync(); time.textContent = fmtAudioDur(totalDur); });
+    audio.addEventListener('timeupdate', showTime);
+    audio.addEventListener('loadedmetadata', showTime);
+    return box;
+  }
+
+  function buildCircleNode(a) {
+    const box = document.createElement('div');
+    box.className = 'circle-msg';
+    box.title = 'Нажмите, чтобы посмотреть кружок';
+    const video = document.createElement('video');
+    video.src = a.url;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.preload = 'metadata';
+    const badge = document.createElement('div');
+    badge.className = 'circle-msg-badge';
+    badge.innerHTML = '<svg class="circle-msg-ico" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    box.append(video, badge);
+    activeMedia.add(video);
+    const sync = () => box.classList.toggle('playing', !video.paused && !video.ended);
+    box.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (video.paused || video.ended) {
+        stopOtherMedia(video);
+        try { video.currentTime = 0; } catch (err) { /* ok */ }
+        const p = video.play();
+        if (p && p.catch) p.catch(() => { showToast('Не удалось воспроизвести кружок'); });
+      } else {
+        video.pause();
+      }
+    });
+    video.addEventListener('play', sync);
+    video.addEventListener('pause', sync);
+    video.addEventListener('ended', sync);
+    return box;
+  }
+
   function buildAttachmentNode(a) {
     const wrap = document.createElement('div');
     wrap.className = 'msg-attachment';
     if (!a || !a.url) return wrap;
+    if (a.kind === 'voice') {
+      wrap.appendChild(buildVoiceNode(a));
+      return wrap;
+    }
+    if (a.kind === 'circle') {
+      wrap.appendChild(buildCircleNode(a));
+      return wrap;
+    }
     if (a.kind === 'image') {
       const img = document.createElement('img');
       img.className = 'msg-img';
@@ -2251,6 +2403,7 @@
   }
 
   let uploadReqCounter = 0;
+  let pendingUploadMeta = null;
   const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
   const PHOTO_MAX_SIDE = 1920;
 
@@ -2346,6 +2499,213 @@
     sendRawFile();
   }
 
+  // --- Голосовые сообщения и видеокружки
+
+  const VOICE_MAX_MS = 120000;
+  const CIRCLE_MAX_MS = 60000;
+  let voiceRec = null;
+  let circleRec = null;
+
+  function pickRecorderMime(kind) {
+    if (typeof MediaRecorder === 'undefined') return '';
+    const list = kind === 'voice'
+      ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+      : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+    for (const m of list) {
+      try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (e) { /* ok */ }
+    }
+    return '';
+  }
+
+  function mediaMimeExt(mime) {
+    const m = String(mime || '').toLowerCase();
+    if (m.includes('mp4')) return 'mp4';
+    if (m.includes('ogg')) return 'ogg';
+    if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
+    if (m.includes('wav')) return 'wav';
+    return 'webm';
+  }
+
+  function fmtRecTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function stopMediaStream(stream) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ok */ }
+  }
+
+  function setVoiceRecUi(active) {
+    if (els.composer) els.composer.classList.toggle('recording', !!active);
+    if (els.recBar) els.recBar.hidden = !active;
+  }
+
+  function uploadMediaBlob(blob, name, meta) {
+    if (state.uploadBusy) { showToast('Дождитесь окончания загрузки'); return; }
+    state.uploadBusy = true;
+    pendingUploadMeta = meta || null;
+    const reader = new FileReader();
+    reader.onload = () => {
+      uploadReqCounter += 1;
+      const reqId = 'u' + uploadReqCounter + Date.now().toString(36);
+      if (!wsSend({ type: 'upload', reqId, name, mime: blob.type || '', data: String(reader.result || '') })) {
+        state.uploadBusy = false;
+        pendingUploadMeta = null;
+        showToast('Нет соединения с сервером');
+      } else {
+        showToast(meta && meta.kind === 'circle' ? 'Отправка кружка…' : 'Отправка голосового…', 1200);
+      }
+    };
+    reader.onerror = () => {
+      state.uploadBusy = false;
+      pendingUploadMeta = null;
+      showToast('Не удалось прочитать запись');
+    };
+    reader.readAsDataURL(blob);
+  }
+
+  function uploadVoiceBlob(blob, mime, durMs) {
+    uploadMediaBlob(blob, 'voice.' + mediaMimeExt(mime), { kind: 'voice', dur: Math.min(durMs, VOICE_MAX_MS) });
+  }
+
+  function uploadCircleBlob(blob, mime, durMs) {
+    uploadMediaBlob(blob, 'circle.' + mediaMimeExt(mime), { kind: 'circle', dur: Math.min(durMs, CIRCLE_MAX_MS) });
+  }
+
+  async function startVoiceRecording() {
+    if (voiceRec || circleRec) return;
+    if (!state.peer) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Запись с микрофона не поддерживается в этом браузере');
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      showToast('Нет доступа к микрофону');
+      return;
+    }
+    if (voiceRec || circleRec || !state.peer) { stopMediaStream(stream); return; }
+    const mime = pickRecorderMime('voice');
+    let recorder;
+    try {
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch (e) {
+      stopMediaStream(stream);
+      showToast('Не удалось начать запись');
+      return;
+    }
+    const rec = { recorder, stream, chunks: [], t0: Date.now(), timer: null, canceled: false };
+    voiceRec = rec;
+    setEmojiPanel(false);
+    recorder.addEventListener('dataavailable', (ev) => { if (ev.data && ev.data.size) rec.chunks.push(ev.data); });
+    recorder.addEventListener('stop', () => {
+      const dur = Date.now() - rec.t0;
+      clearInterval(rec.timer);
+      stopMediaStream(rec.stream);
+      if (voiceRec === rec) voiceRec = null;
+      setVoiceRecUi(false);
+      if (rec.canceled) return;
+      const type = String(recorder.mimeType || mime || 'audio/webm').split(';')[0] || 'audio/webm';
+      const blob = new Blob(rec.chunks, { type });
+      if (dur < 500 || !blob.size) { showToast('Слишком короткая запись'); return; }
+      uploadVoiceBlob(blob, type, dur);
+    });
+    try { recorder.start(); } catch (e) { stopMediaStream(stream); voiceRec = null; showToast('Не удалось начать запись'); return; }
+    setVoiceRecUi(true);
+    if (els.recLabel) els.recLabel.textContent = 'Голосовое сообщение';
+    if (els.recTime) els.recTime.textContent = '0:00';
+    const tick = () => {
+      const ms = Date.now() - rec.t0;
+      if (els.recTime) els.recTime.textContent = fmtRecTime(ms / 1000);
+      if (ms >= VOICE_MAX_MS) stopVoiceRecording(false);
+    };
+    rec.timer = setInterval(tick, 250);
+  }
+
+  function stopVoiceRecording(cancel) {
+    const rec = voiceRec;
+    if (!rec) return;
+    rec.canceled = !!cancel;
+    try { rec.recorder.stop(); } catch (e) { /* ok */ }
+  }
+
+  async function startCircleRecording() {
+    if (voiceRec || circleRec) return;
+    if (!state.peer) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Запись видео не поддерживается в этом браузере');
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 480 } },
+        audio: true,
+      });
+    } catch (e) {
+      showToast('Нет доступа к камере');
+      return;
+    }
+    if (voiceRec || circleRec || !state.peer) { stopMediaStream(stream); return; }
+    const mime = pickRecorderMime('circle');
+    let recorder;
+    try {
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch (e) {
+      stopMediaStream(stream);
+      showToast('Не удалось начать запись');
+      return;
+    }
+    const rec = { recorder, stream, chunks: [], t0: Date.now(), timer: null, canceled: false };
+    circleRec = rec;
+    setEmojiPanel(false);
+    if (els.circleRecVideo) {
+      try {
+        els.circleRecVideo.srcObject = stream;
+        els.circleRecVideo.muted = true;
+        const p = els.circleRecVideo.play();
+        if (p && p.catch) p.catch(() => {});
+      } catch (e) { /* ok */ }
+    }
+    if (els.circleRec) els.circleRec.hidden = false;
+    if (els.circleRecTime) els.circleRecTime.textContent = '0:00';
+    recorder.addEventListener('dataavailable', (ev) => { if (ev.data && ev.data.size) rec.chunks.push(ev.data); });
+    recorder.addEventListener('stop', () => {
+      const dur = Date.now() - rec.t0;
+      clearInterval(rec.timer);
+      stopMediaStream(rec.stream);
+      if (els.circleRecVideo) { try { els.circleRecVideo.srcObject = null; } catch (e) { /* ok */ } }
+      if (els.circleRec) els.circleRec.hidden = true;
+      if (circleRec === rec) circleRec = null;
+      if (rec.canceled) return;
+      const type = String(recorder.mimeType || mime || 'video/webm').split(';')[0] || 'video/webm';
+      const blob = new Blob(rec.chunks, { type });
+      if (dur < 600 || !blob.size) { showToast('Слишком короткая запись'); return; }
+      uploadCircleBlob(blob, type, dur);
+    });
+    try { recorder.start(); } catch (e) { stopMediaStream(stream); circleRec = null; if (els.circleRec) els.circleRec.hidden = true; showToast('Не удалось начать запись'); return; }
+    const tick = () => {
+      const ms = Date.now() - rec.t0;
+      if (els.circleRecTime) els.circleRecTime.textContent = fmtRecTime(ms / 1000);
+      if (ms >= CIRCLE_MAX_MS) stopCircleRecording(false);
+    };
+    rec.timer = setInterval(tick, 250);
+  }
+
+  function stopCircleRecording(cancel) {
+    const rec = circleRec;
+    if (!rec) return;
+    rec.canceled = !!cancel;
+    try { rec.recorder.stop(); } catch (e) { /* ok */ }
+  }
+
+  function cancelRecordings() {
+    if (voiceRec) stopVoiceRecording(true);
+    if (circleRec) stopCircleRecording(true);
+  }
+
   // --- Смайлики
   const EMOJI_LIST = ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚','😋','😛','😝','😜','🤪','🤨','🧐','🤓','😎','🤩','🥳','😏','😒','😞','😔','😟','😕','🙁','😣','😖','😫','😩','🥺','😢','😭','😤','😠','😡','🤬','🤯','😳','🥵','🥶','😱','😨','😰','😥','😓','🤗','🤔','🤭','🤫','🤥','😶','😐','😑','😬','🙄','😯','😦','😧','😮','😲','🥱','😴','🤤','😪','😵','🤐','🥴','🤢','🤮','🤧','😷','🤒','🤕','🤑','🤠','😈','👿','👹','👺','🤡','💩','👻','💀','👽','🤖','🎃','😺','😸','😹','😻','😼','😽','🙀','😿','😾','🙈','🙉','🙊','👋','🤚','🖐','✋','🖖','👌','✌','🤞','🤟','🤘','🤙','👈','👉','👆','👇','☝','👍','👎','✊','👊','🤛','🤜','👏','🙌','🤝','🙏','💪','✍','💅','👀','👁','👅','👄','💋','❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💓','💗','💖','💘','💝','💟','☮️','✨','⭐','🌟','💫','⚡','🔥','💥','💫','💦','💨','🎉','🎊','🎈','🎁','🎂','🍰','🍕','🍔','🍟','🌮','🍿','🍩','🍪','☕','🍺','🍷','🥂','🎮','🎲','🎯','⚽','🏀','🎾','🏆','🎵','🎶','🎤','🎧','📷','📱','💻','💡','📌','📎','📝','✅','❌','❗','❓','💯','♟','♞','♛','♜','👑','🏰','🛡','⚔'];
 
@@ -2393,6 +2753,12 @@
     const f = els.fileInput.files && els.fileInput.files[0];
     if (f) uploadAndSend(f, false);
   });
+  if (els.btnVoice) els.btnVoice.addEventListener('click', () => { startVoiceRecording(); });
+  if (els.btnCircle) els.btnCircle.addEventListener('click', () => { startCircleRecording(); });
+  if (els.recCancel) els.recCancel.addEventListener('click', () => stopVoiceRecording(true));
+  if (els.recSend) els.recSend.addEventListener('click', () => stopVoiceRecording(false));
+  if (els.circleRecStage) els.circleRecStage.addEventListener('click', () => stopCircleRecording(false));
+  if (els.circleRecCancel) els.circleRecCancel.addEventListener('click', (e) => { e.stopPropagation(); stopCircleRecording(true); });
   if (els.imgViewerClose) els.imgViewerClose.addEventListener('click', closeImageViewer);
   if (els.imgViewer) els.imgViewer.addEventListener('click', (e) => { if (e.target === els.imgViewer) closeImageViewer(); });
   document.addEventListener('click', (e) => {
@@ -4495,8 +4861,75 @@
     closeProfile();
     openSettings('profile');
   });
+  // ------------------------------------------------------------------ Участники группы
+  let membersGroupId = null;
+
+  function openGroupMembers(gid) {
+    const g = state.groups.get(gid);
+    if (!g || !els.membersModal) return;
+    membersGroupId = gid;
+    renderGroupMembers();
+    els.membersModal.hidden = false;
+  }
+
+  function closeGroupMembers() {
+    if (els.membersModal) els.membersModal.hidden = true;
+    membersGroupId = null;
+  }
+
+  function renderGroupMembers() {
+    const g = membersGroupId ? state.groups.get(membersGroupId) : null;
+    if (!g || !els.membersList) { closeGroupMembers(); return; }
+    const members = Array.isArray(g.members) ? g.members.slice() : [];
+    if (els.membersTitle) els.membersTitle.textContent = `Участники группы «${g.name}»`;
+    if (els.membersSub) els.membersSub.textContent = `${members.length} ${plural(members.length, 'участник', 'участника', 'участников')}`;
+    const rows = members.map((name) => {
+      const u = state.users.get(name) || { name, online: false };
+      return { name, u, creator: g.createdBy === name };
+    });
+    rows.sort((a, b) => (Number(b.creator) - Number(a.creator)) || (Number(!!b.u.online) - Number(!!a.u.online)) || a.name.localeCompare(b.name, 'ru'));
+    els.membersList.textContent = '';
+    for (const row of rows) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'member-row';
+      item.dataset.name = row.name;
+      const av = document.createElement('div');
+      av.className = 'avatar';
+      paintAvatar(av, row.name, row.u.avatar || '');
+      if (row.u.online) addDot(av, true);
+      const meta = document.createElement('div');
+      meta.className = 'member-meta';
+      const nm = document.createElement('div');
+      nm.className = 'member-name';
+      nm.textContent = row.name + (row.name === state.me ? ' (вы)' : '');
+      const sub = document.createElement('div');
+      sub.className = 'member-sub';
+      sub.textContent = [row.u.username || '', row.u.online ? 'в сети' : 'не в сети'].filter(Boolean).join(' · ');
+      meta.append(nm, sub);
+      item.append(av, meta);
+      if (row.creator) {
+        const badge = document.createElement('span');
+        badge.className = 'member-badge';
+        badge.textContent = 'создатель';
+        item.appendChild(badge);
+      }
+      item.addEventListener('click', () => {
+        const name = row.name;
+        closeGroupMembers();
+        if (name !== state.me) openProfile(name);
+      });
+      els.membersList.appendChild(item);
+    }
+  }
+
+  if (els.membersClose) els.membersClose.addEventListener('click', closeGroupMembers);
+  if (els.membersModal) els.membersModal.addEventListener('click', (e) => { if (e.target === els.membersModal) closeGroupMembers(); });
+
   els.peerOpenProfile.addEventListener('click', () => {
-    if (state.peer && state.peer.type === 'user') openProfile(state.peer.name);
+    if (!state.peer) return;
+    if (state.peer.type === 'group') openGroupMembers(state.peer.id);
+    else openProfile(state.peer.name);
   });
 
   // ------------------------------------------------------------------ Настройки (как в Telegram)
@@ -6917,12 +7350,15 @@
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (els.msgMenu && !els.msgMenu.hidden) { closeMessageMenu(); return; }
+    if (circleRec) { stopCircleRecording(true); return; }
+    if (voiceRec) { stopVoiceRecording(true); return; }
     if (state.editing) { cancelEditMessage(false); return; }
     if (els.slotFx && !els.slotFx.hidden) { closeSlotEffect(); return; }
     if (state.wheelEffectActive) return;
 
     if (els.imgViewer && !els.imgViewer.hidden) { closeImageViewer(); return; }
     if (els.emojiPanel && !els.emojiPanel.hidden) { setEmojiPanel(false); return; }
+    if (els.membersModal && !els.membersModal.hidden) { closeGroupMembers(); return; }
     if (els.profileModal && !els.profileModal.hidden) { closeProfile(); return; }
     if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
   });

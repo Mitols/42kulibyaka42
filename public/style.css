@@ -3049,3 +3049,83 @@ body.slot-shake #bg-video-auth {
   .admin-users { flex: none; width: 100%; max-height: 150px; }
   .admin-main { width: 100%; max-height: none; }
 }
+/* --- участники группы --- */
+.members-card {
+  position: relative;
+  width: min(100%, 400px);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--tg-modal);
+  color: var(--tg-text);
+  border: 1px solid var(--tg-line);
+  border-radius: 22px;
+  padding: 20px 14px 16px;
+  box-shadow: var(--tg-shadow);
+  animation: pop 0.2s ease;
+}
+.members-close { position: absolute; top: 10px; right: 10px; color: var(--tg-text-2); }
+.members-close:hover { background: var(--tg-hover); color: var(--tg-text); }
+.members-title { font-size: 17px; font-weight: 700; padding: 0 36px 2px 8px; overflow-wrap: anywhere; }
+.members-sub { font-size: 12.5px; color: var(--tg-text-2); padding: 0 8px 10px; }
+.members-list { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.member-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 12px; background: transparent; color: var(--tg-text); text-align: left; cursor: pointer; }
+.member-row:hover { background: var(--tg-hover); }
+.member-row .avatar { width: 38px; height: 38px; font-size: 15px; flex: 0 0 auto; }
+.member-meta { min-width: 0; flex: 1 1 auto; }
+.member-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-sub { font-size: 12px; color: var(--tg-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-badge { flex: 0 0 auto; font-size: 11px; font-weight: 600; color: var(--accent); background: var(--tg-active); border-radius: 999px; padding: 2px 8px; }
+
+/* --- запись голосовых и кружков --- */
+.composer.recording > .composer-tools,
+.composer.recording > textarea,
+.composer.recording > button[type="submit"] { display: none; }
+.rec-bar { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-height: 46px; padding: 0 4px; }
+.rec-dot { width: 12px; height: 12px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 4px rgba(229, 72, 77, 0.22); animation: recPulse 1s ease-in-out infinite; flex: 0 0 auto; }
+.rec-label { font-size: 13.5px; color: var(--tg-text); flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-time { font-size: 14px; font-weight: 700; color: var(--tg-text); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.rec-btn { flex: 0 0 auto; padding: 8px 12px; font-size: 13px; }
+@keyframes recPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.circle-rec { position: fixed; inset: 0; z-index: 120; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4, 8, 16, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.circle-rec-stage { position: relative; width: 280px; height: 280px; border-radius: 50%; overflow: hidden; cursor: pointer; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); background: #000; }
+.circle-rec-video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.circle-rec-ring { position: absolute; inset: 0; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.85); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.35); pointer-events: none; box-sizing: border-box; }
+.circle-rec-time { font-size: 22px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.circle-rec-hint { font-size: 13px; color: rgba(255, 255, 255, 0.85); text-align: center; max-width: 300px; padding: 0 16px; }
+.circle-rec-cancel { background: rgba(255, 255, 255, 0.14); color: #fff; }
+@media (max-width: 560px) { .circle-rec-stage { width: 230px; height: 230px; } }
+
+/* --- голосовые сообщения и кружки в переписке --- */
+.voice-msg { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border-radius: 16px; background: rgba(0, 0, 0, 0.16); min-width: 190px; max-width: 260px; }
+body[data-theme="light"] .voice-msg { background: rgba(0, 0, 0, 0.06); }
+.voice-play { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: 0 0 auto; padding: 0; }
+.voice-play svg { width: 18px; height: 18px; display: block; }
+.voice-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.voice-wave { display: flex; align-items: center; gap: 2px; height: 20px; }
+.voice-wave i { display: block; width: 3px; border-radius: 2px; background: currentColor; opacity: 0.5; }
+.voice-msg.playing .voice-wave i { opacity: 0.95; }
+.voice-time { font-size: 11.5px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.voice-msg audio { display: none; }
+
+.circle-msg { position: relative; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; background: #000; cursor: pointer; margin: 2px 0 2px; }
+.circle-msg video { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
+.circle-msg-badge { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); color: #fff; display: flex; align-items: center; justify-content: center; pointer-events: none; transition: opacity 0.15s; }
+.circle-msg.playing .circle-msg-badge { opacity: 0; }
+.circle-msg-ico { width: 20px; height: 20px; display: block; }
+@media (max-width: 560px) { .circle-msg { width: 160px; height: 160px; } }
+.msg.circle-bubble {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+  max-width: min(74%, 260px);
+}
+.msg.circle-bubble.in { background: transparent; border-radius: 0; }
+.msg.circle-bubble.out { background: transparent; border-radius: 0; box-shadow: none; }
+.msg.circle-bubble .msg-attachment { margin-top: 0; }
+.msg.circle-bubble .msg-meta { margin-top: 4px; opacity: 0.75; }
+.msg.circle-bubble.out { flex-direction: column; align-items: flex-end; }
+.msg.circle-bubble.in { flex-direction: column; align-items: flex-start; }
+.msg.circle-bubble > .avatar { display: none; }

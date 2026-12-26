@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="кулебяка">
-  <link rel="stylesheet" href="style.css?v=20261226j">
+  <link rel="stylesheet" href="style.css?v=20261226k">
 </head>
 <body>
   <video id="bg-video-auth" class="bg-video" autoplay muted loop playsinline preload="auto" poster="media/background-poster.jpg" aria-hidden="true" tabindex="-1">
@@ -176,17 +176,30 @@
             <button type="button" id="btn-photo" class="comp-tool" title="Отправить фото" aria-label="Отправить фото">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15l-4.5-4.5L7 20"/></svg>
             </button>
-            <button type="button" id="btn-file" class="comp-tool" title="Отправить файл" aria-label="Отправить файл">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a5.6 5.6 0 0 1-7.9-7.9l9.4-9.4a3.8 3.8 0 0 1 5.4 5.4l-9.3 9.3a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
-            </button>
-            <input type="file" id="photo-input" accept="image/*" hidden>
-            <input type="file" id="file-input" hidden>
-          </div>
-          <textarea id="input" rows="1" maxlength="4000" placeholder="Написать сообщение…"></textarea>
-          <button type="submit" class="btn primary send" title="Отправить" aria-label="Отправить">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          <button type="button" id="btn-file" class="comp-tool" title="Отправить файл" aria-label="Отправить файл">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a5.6 5.6 0 0 1-7.9-7.9l9.4-9.4a3.8 3.8 0 0 1 5.4 5.4l-9.3 9.3a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
           </button>
-        </form>
+          <button type="button" id="btn-voice" class="comp-tool" title="Голосовое сообщение" aria-label="Записать голосовое сообщение">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg>
+          </button>
+          <button type="button" id="btn-circle" class="comp-tool" title="Видеокружок" aria-label="Записать видеокружок">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/></svg>
+          </button>
+          <input type="file" id="photo-input" accept="image/*" hidden>
+          <input type="file" id="file-input" hidden>
+        </div>
+        <textarea id="input" rows="1" maxlength="4000" placeholder="Написать сообщение…"></textarea>
+        <button type="submit" class="btn primary send" title="Отправить" aria-label="Отправить">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        </button>
+        <div id="rec-bar" class="rec-bar" hidden>
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span class="rec-label" id="rec-label">Голосовое сообщение</span>
+          <span class="rec-time" id="rec-time">0:00</span>
+          <button type="button" id="rec-cancel" class="btn rec-btn" title="Отменить" aria-label="Отменить запись">Отмена</button>
+          <button type="button" id="rec-send" class="btn primary rec-btn" title="Отправить" aria-label="Отправить запись">Отправить</button>
+        </div>
+      </form>
       </div>
     </main>
   </section>
@@ -294,6 +307,29 @@
         <button type="button" id="profile-edit" class="btn primary" hidden>Редактировать профиль</button>
       </div>
     </div>
+  </div>
+
+  <!-- Участники группы -->
+  <div id="members-modal" class="overlay" hidden>
+    <div class="members-card" role="dialog" aria-modal="true" aria-labelledby="members-title">
+      <button type="button" id="members-close" class="icon-btn members-close" title="Закрыть" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>
+      </button>
+      <div class="members-title" id="members-title">Участники группы</div>
+      <div class="members-sub" id="members-sub"></div>
+      <div class="members-list" id="members-list"></div>
+    </div>
+  </div>
+
+  <!-- Запись видеокружка -->
+  <div id="circle-rec" class="circle-rec" hidden>
+    <div class="circle-rec-stage" id="circle-rec-stage" title="Нажмите, чтобы остановить и отправить">
+      <video id="circle-rec-video" class="circle-rec-video" playsinline muted autoplay></video>
+      <div class="circle-rec-ring" aria-hidden="true"></div>
+    </div>
+    <div class="circle-rec-time" id="circle-rec-time">0:00</div>
+    <div class="circle-rec-hint" id="circle-rec-hint">Нажмите на кружок, чтобы остановить и отправить (до 60 сек)</div>
+    <button type="button" id="circle-rec-cancel" class="btn circle-rec-cancel">Отмена</button>
   </div>
 
   <!-- Настройки (в стиле Telegram) -->
@@ -718,6 +754,6 @@
   </div>
 
   <script src="chess.js"></script>
-  <script src="app.js?v=20261226g"></script>
+  <script src="app.js?v=20261226h"></script>
 </body>
 </html>

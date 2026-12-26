@@ -41,8 +41,17 @@ MAX_AVATAR_LEN = 120_000
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 UPLOAD_DIR = DATA_DIR / "uploads"
 UPLOAD_IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp", "bmp"}
-UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{24}\.(?:png|jpe?g|gif|webp|bmp|bin)$")
-UPLOAD_URL_RE = re.compile(r"^/uploads/[0-9a-f]{24}\.(?:png|jpe?g|gif|webp|bmp|bin)$")
+UPLOAD_MEDIA_EXTS = {
+    "webm": "video/webm",
+    "ogg": "audio/ogg",
+    "mp3": "audio/mpeg",
+    "m4a": "audio/mp4",
+    "mp4": "video/mp4",
+    "wav": "audio/wav",
+}
+UPLOAD_EXT_PATTERN = r"(?:png|jpe?g|gif|webp|bmp|webm|ogg|mp3|m4a|mp4|wav|bin)"
+UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{24}\." + UPLOAD_EXT_PATTERN + r"$")
+UPLOAD_URL_RE = re.compile(r"^/uploads/[0-9a-f]{24}\." + UPLOAD_EXT_PATTERN + r"$")
 UPLOAD_MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "bmp": "image/bmp"}
 AVATAR_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$")
 USERNAME_DIGITS = 8
@@ -1168,7 +1177,13 @@ def normalize_attachment(a):
     if not UPLOAD_URL_RE.match(url):
         return None
     ext = url.rsplit(".", 1)[-1].lower()
-    kind = "image" if (a.get("kind") == "image" and ext in UPLOAD_IMAGE_EXTS) else "file"
+    req_kind = str(a.get("kind") or "")
+    if req_kind == "image" and ext in UPLOAD_IMAGE_EXTS:
+        kind = "image"
+    elif req_kind in ("voice", "circle") and ext in UPLOAD_MEDIA_EXTS:
+        kind = req_kind
+    else:
+        kind = "file"
     name = str(a.get("name") or "файл").replace("\x00", "").strip()[:120] or "файл"
     try:
         size = max(0, min(int(a.get("size") or 0), MAX_UPLOAD_BYTES))
@@ -1177,7 +1192,16 @@ def normalize_attachment(a):
     mime = str(a.get("mime") or "")[:100]
     if kind == "image" and not mime:
         mime = UPLOAD_MIME.get(ext, "image/png")
-    return {"url": url, "name": name, "size": size, "mime": mime, "kind": kind}
+    if kind in ("voice", "circle") and not mime:
+        mime = UPLOAD_MEDIA_EXTS.get(ext, "application/octet-stream")
+    out = {"url": url, "name": name, "size": size, "mime": mime, "kind": kind}
+    if kind in ("voice", "circle"):
+        try:
+            dur = int(float(a.get("dur") or 0))
+        except (TypeError, ValueError):
+            dur = 0
+        out["dur"] = max(0, min(dur, 600000))
+    return out
 
 
 def save_upload_file(entry, name, mime, data_url):
@@ -1201,7 +1225,10 @@ def save_upload_file(entry, name, mime, data_url):
         return None, "too_large"
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     is_image = ext in UPLOAD_IMAGE_EXTS and (not mime or mime.startswith("image/"))
-    stored_ext = ext if is_image else "bin"
+    is_media = ext in UPLOAD_MEDIA_EXTS and (
+        not mime or mime.startswith("audio/") or mime.startswith("video/") or mime == "application/octet-stream"
+    )
+    stored_ext = ext if (is_image or is_media) else "bin"
     fid = secrets.token_hex(12)
     filename = fid + "." + stored_ext
     saved = False
@@ -1221,6 +1248,11 @@ def save_upload_file(entry, name, mime, data_url):
         kind = "image"
         if not mime or not mime.startswith("image/"):
             mime = UPLOAD_MIME.get(ext, "image/png")
+    elif is_media:
+        # вид уточнит клиент при отправке сообщения: голосовое (voice) или кружок (circle)
+        kind = "file"
+        if not mime or mime == "application/octet-stream":
+            mime = UPLOAD_MEDIA_EXTS.get(ext, "application/octet-stream")
     else:
         kind = "file"
         if not mime:
@@ -2601,6 +2633,9 @@ async def process_request(connection, request):
         ext = fname.rsplit(".", 1)[-1].lower()
         if ext in UPLOAD_IMAGE_EXTS:
             return http_response(200, "OK", body, UPLOAD_MIME.get(ext, "application/octet-stream"),
+                                 [("X-Content-Type-Options", "nosniff")])
+        if ext in UPLOAD_MEDIA_EXTS:
+            return http_response(200, "OK", body, UPLOAD_MEDIA_EXTS[ext],
                                  [("X-Content-Type-Options", "nosniff")])
         return http_response(200, "OK", body, "application/octet-stream",
                              [("X-Content-Type-Options", "nosniff"),
