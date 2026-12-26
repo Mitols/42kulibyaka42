@@ -1176,6 +1176,9 @@
       case 'history':
         onHistory(msg);
         break;
+      case 'messages_read':
+        onMessagesRead(msg);
+        break;
       case 'message':
         onIncomingMessage(msg);
         break;
@@ -1347,6 +1350,15 @@
     if (els.slotAdmin777) els.slotAdmin777.hidden = !state.isAdmin;
     if (!state.isAdmin) adminReset();
     loadUnread();
+    if (msg.unread && typeof msg.unread === 'object') {
+      const fromServer = new Map();
+      for (const [k, v] of Object.entries(msg.unread)) {
+        const n = Number(v) || 0;
+        if (n > 0) fromServer.set(String(k), n);
+      }
+      state.unread = fromServer;
+      saveUnread();
+    }
     updateTitleBadge();
 
     setAuthBusy(false);
@@ -1886,6 +1898,32 @@
     els.input.placeholder = 'Сообщение…';
   }
 
+  function isMessageRead(m) {
+    if (!m || m.from !== state.me || m.pending) return false;
+    const rb = Array.isArray(m.readBy) ? m.readBy : [];
+    if (m.groupId) {
+      if (m.system) return true;
+      const g = state.groups.get(m.groupId);
+      const members = g && Array.isArray(g.members) ? g.members : [];
+      const others = members.filter((n) => n !== state.me);
+      if (!others.length) return true;
+      return others.every((n) => rb.includes(n));
+    }
+    if (!m.to) return false;
+    if (m.to === state.me) return true;
+    return rb.includes(m.to);
+  }
+
+  function buildReadTicks(m) {
+    const tick = document.createElement('span');
+    const read = isMessageRead(m);
+    tick.className = 'msg-ticks' + (read ? ' read' : '');
+    tick.textContent = read ? '\u2713\u2713' : '\u2713';
+    tick.title = read ? 'Прочитано' : 'Отправлено, не прочитано';
+    tick.setAttribute('aria-label', read ? 'Прочитано' : 'Отправлено, не прочитано');
+    return tick;
+  }
+
   function renderMessages() {
     closeMessageMenu();
     const box = els.messages;
@@ -1946,7 +1984,8 @@
       meta.className = 'msg-meta';
       const editedMark = m.edited ? ' · изменено' : '';
       if (m.from === state.me) {
-        meta.textContent = fmtTime(m.ts) + editedMark + (m.pending ? ' · отправляется' : ' · ✓');
+        meta.textContent = fmtTime(m.ts) + editedMark + (m.pending ? ' · отправляется' : '');
+        if (!m.pending) meta.appendChild(buildReadTicks(m));
       } else {
         meta.textContent = fmtTime(m.ts) + editedMark;
       }
@@ -2291,7 +2330,27 @@
     const list = (msg.messages || []).map((m) => ({ ...m, pending: false, tempId: undefined }));
     if (state.typing && state.typing.key === key && list.length) clearTyping();
     state.messages.set(key, list);
-    if (state.peer && peerKey(state.peer) === key) renderMessages();
+    if (state.peer && peerKey(state.peer) === key) {
+      renderMessages();
+      if (!document.hidden) markRead(key);
+    }
+  }
+
+  function onMessagesRead(msg) {
+    const by = msg.by;
+    const ids = Array.isArray(msg.ids) ? msg.ids : [];
+    if (!by || !ids.length) return;
+    const key = msg.groupId ? groupKey(msg.groupId) : (msg.with ? userKey(msg.with) : null);
+    if (!key) return;
+    const list = state.messages.get(key);
+    if (!list) return;
+    let changed = false;
+    for (const m of list) {
+      if (!m.id || !ids.includes(m.id)) continue;
+      if (!Array.isArray(m.readBy)) m.readBy = [];
+      if (!m.readBy.includes(by)) { m.readBy.push(by); changed = true; }
+    }
+    if (changed && state.peer && peerKey(state.peer) === key) renderMessages();
   }
 
   function onIncomingMessage(m) {
@@ -2331,12 +2390,24 @@
     updateTitleBadge();
   }
 
+  const lastReadSent = new Map();
+
+  function sendReadReceipt(key) {
+    if (!state.ws || !state.me || !key) return;
+    const now = Date.now();
+    if (now - (lastReadSent.get(key) || 0) < 700) return;
+    lastReadSent.set(key, now);
+    if (key.startsWith('g:')) wsSend({ type: 'read', groupId: key.slice(2) });
+    else if (key.startsWith('u:')) wsSend({ type: 'read', with: key.slice(2) });
+  }
+
   function markRead(key) {
     if ((state.unread.get(key) || 0) > 0) {
       state.unread.delete(key);
       saveUnread();
       updateTitleBadge();
     }
+    sendReadReceipt(key);
   }
 
   function onTyping(key, from) {
@@ -7433,6 +7504,14 @@
   document.addEventListener('pointerdown', resumeBgVideo, { passive: true });
   document.addEventListener('keydown', resumeBgVideo);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeBgVideo(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !state.peer || !state.me) return;
+    markRead(peerKey(state.peer));
+  });
+  window.addEventListener('focus', () => {
+    if (!state.peer || !state.me || document.hidden) return;
+    markRead(peerKey(state.peer));
+  });
 
   startMascot();
   setAuthMode('login');

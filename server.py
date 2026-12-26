@@ -928,6 +928,32 @@ async def broadcast_presence():
     await broadcast_users({"type": "presence_update", "users": public_users()})
 
 
+def unread_counts_for(name):
+    """Непрочитанные сообщения пользователя: {'u:Имя': n, 'g:gid': n}."""
+    counts = {}
+    for m in db["messages"]:
+        if not isinstance(m, dict) or m.get("system"):
+            continue
+        frm = m.get("from")
+        if frm == name:
+            continue
+        rb = m.get("readBy") or []
+        if name in rb:
+            continue
+        gid = m.get("groupId")
+        if gid:
+            grp = db["groups"].get(gid)
+            if not grp or name not in (grp.get("members") or []):
+                continue
+            key = "g:" + str(gid)
+        else:
+            if m.get("to") != name:
+                continue
+            key = "u:" + str(frm)
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 async def send_welcome(ws, entry):
     await send_json(
         ws,
@@ -948,6 +974,7 @@ async def send_welcome(ws, entry):
             "friendOut": friend_out_for(entry),
             "users": public_users(),
             "groups": public_groups(entry["name"]),
+            "unread": unread_counts_for(entry["name"]),
             "chessGames": chess_games_for(entry["name"]),
             "admin": is_admin_entry(entry),
         },
@@ -1295,6 +1322,7 @@ async def handle_chat(ws, me, msg):
                 "groupId": gid,
                 "text": text,
                 "ts": int(time.time() * 1000),
+                "readBy": [],
             }
             if attachment is not None:
                 rec["attachment"] = attachment
@@ -1322,6 +1350,7 @@ async def handle_chat(ws, me, msg):
             "to": to,
             "text": text,
             "ts": int(time.time() * 1000),
+            "readBy": [],
         }
         if attachment is not None:
             rec["attachment"] = attachment
@@ -1408,6 +1437,54 @@ async def handle_chat(ws, me, msg):
                 and ((m["from"] == me and m["to"] == peer) or (m["from"] == peer and m["to"] == me))
             ]
         await send_json(ws, {"type": "history", "with": peer, "messages": thread[-MAX_HISTORY:]})
+        return
+
+    if kind == "read":
+        group = resolve_group(msg.get("groupId"))
+        if group is not None:
+            gid = msg.get("groupId")
+            if me not in group["members"]:
+                return
+            ids = []
+            for m in db["messages"]:
+                if not isinstance(m, dict) or m.get("groupId") != gid or m.get("from") == me or m.get("system"):
+                    continue
+                rb = m.get("readBy")
+                if not isinstance(rb, list):
+                    rb = []
+                    m["readBy"] = rb
+                if me not in rb:
+                    rb.append(me)
+                    ids.append(m.get("id"))
+            if ids:
+                save_db()
+                payload = {"type": "messages_read", "groupId": gid, "by": me, "ids": ids}
+                for member in group["members"]:
+                    if member == me:
+                        continue
+                    mws = connections.get(member)
+                    if mws is not None:
+                        send_json_nowait(mws, payload)
+            return
+        peer = resolve_user(msg.get("with"))
+        if not peer or peer == me:
+            return
+        ids = []
+        for m in db["messages"]:
+            if not isinstance(m, dict) or m.get("groupId") or m.get("to") != me or m.get("from") != peer:
+                continue
+            rb = m.get("readBy")
+            if not isinstance(rb, list):
+                rb = []
+                m["readBy"] = rb
+            if me not in rb:
+                rb.append(me)
+                ids.append(m.get("id"))
+        if ids:
+            save_db()
+            pws = connections.get(peer)
+            if pws is not None:
+                send_json_nowait(pws, {"type": "messages_read", "with": me, "by": me, "ids": ids})
         return
 
     if kind == "typing":
@@ -2419,7 +2496,7 @@ async def handle_message(ws, me, msg):
     if isinstance(kind, str) and kind.startswith("admin-"):
         await handle_admin(ws, me, msg)
         return
-    if kind in ("message", "history", "typing", "message-edit", "message-delete"):
+    if kind in ("message", "history", "typing", "read", "message-edit", "message-delete"):
         await handle_chat(ws, me, msg)
     elif kind in ("group-create", "group-add", "group-leave"):
         await handle_group(ws, me, msg)
