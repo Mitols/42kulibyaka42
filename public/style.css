@@ -2846,9 +2846,9 @@ body.wheel-shake .modal-card {
   margin-left: -16px;
   border-radius: 50%;
   background:
-    radial-gradient(circle at 36% 24%, rgba(255, 255, 230, 0.9) 0%, rgba(255, 246, 190, 0.55) 14%, rgba(255, 240, 170, 0) 34%),
-    radial-gradient(circle at 42% 36%, #ffe37a 0%, #ffd044 28%, #f4b424 55%, #d58e18 82%, #b47510 100%);
-  box-shadow: inset -4px -5px 8px rgba(110, 55, 0, 0.42), inset 3px 4px 6px rgba(255, 250, 205, 0.45), 0 3px 7px rgba(0, 0, 0, 0.45);
+    radial-gradient(circle at 36% 24%, rgba(255, 238, 224, 0.92) 0%, rgba(255, 196, 178, 0.55) 14%, rgba(255, 150, 130, 0) 34%),
+    radial-gradient(circle at 42% 36%, #ff8d7c 0%, #f2564d 26%, #d9342f 52%, #b01f1f 80%, #891313 100%);
+  box-shadow: inset -4px -5px 8px rgba(70, 8, 8, 0.45), inset 3px 4px 6px rgba(255, 205, 195, 0.42), 0 3px 7px rgba(0, 0, 0, 0.45);
 }
 @keyframes slotLeverPull {
   0% { height: var(--lever-rest, 146px); }
