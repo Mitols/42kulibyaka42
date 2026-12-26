@@ -249,6 +249,9 @@
     membersSub: $('members-sub'),
     membersList: $('members-list'),
     slotAdmin777: $('slot-admin-777'),
+    achSummary: $('ach-summary'),
+    achList: $('ach-list'),
+    profileAch: $('profile-ach'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -312,6 +315,7 @@
     pendingAvatar: undefined,
     settingsSection: 'profile',
     isAdmin: false,
+    achievements: {},
     adminUsersList: [],
     adminUser: null,
     adminDialogsList: [],
@@ -474,6 +478,139 @@
     el.textContent = name == null ? '' : String(name);
     if (suffix) el.appendChild(document.createTextNode(String(suffix)));
     appendAdminCheck(el, name);
+  }
+
+  // ------------------------------------------------------------------ Достижения
+
+  const ACHIEVEMENTS = [
+    { id: 'chess_win', icon: '♟️', title: 'да похоже ты Магнус', desc: 'Выиграй в шахматах' },
+    { id: 'chess_lose', icon: '💔', title: 'падение королевства', desc: 'Проиграй в шахматах' },
+    { id: 'wheel_screamer', icon: '😱', title: 'ааа вырубай', desc: 'Выбей скример в колесе' },
+    { id: 'wheel_close', icon: '💀', title: 'тьма', desc: 'Выбей конец сайта в колесе' },
+    { id: 'wheel_elephant', icon: '🐘', title: 'вы видите слона в комнате?', desc: 'Выбей слонов в колесе' },
+    { id: 'wheel_spiders', icon: '🕷️', title: 'милые создания', desc: 'Выбей пауков в колесе' },
+    { id: 'wheel_medusa', icon: '🪼', title: 'а типа туса джуса?', desc: 'Выбей тусу медузу в колесе' },
+    { id: 'wheel_cats', icon: '🐱', title: 'мяу', desc: 'Выбей котиков в колесе' },
+    { id: 'casino_777', icon: '🎰', title: '777', desc: 'Выбей 777 в Казинаке' },
+    { id: 'messages_100', icon: '💬', title: 'основа развития человека', desc: 'Напиши 100 сообщений' },
+    { id: 'messages_1000', icon: '📜', title: 'летописец', desc: 'Напиши 1000 сообщений' },
+    { id: 'first_friend', icon: '🤝', title: 'не один на свете', desc: 'Добавь первого друга' },
+    { id: 'first_group', icon: '👥', title: 'коллектив', desc: 'Создай первую группу' },
+    { id: 'first_voice', icon: '🎤', title: 'голос поколения', desc: 'Отправь голосовое сообщение' },
+    { id: 'first_circle', icon: '🎥', title: 'в кадре', desc: 'Отправь видеокружок' },
+  ];
+
+  const pendingAchievements = new Set();
+
+  function achievementDef(id) {
+    return ACHIEVEMENTS.find((a) => a.id === id) || null;
+  }
+
+  function hasAchievement(id) {
+    return !!(state.achievements && Object.prototype.hasOwnProperty.call(state.achievements, id));
+  }
+
+  function unlockAchievement(id) {
+    if (!state.me || !id || !achievementDef(id)) return;
+    if (hasAchievement(id) || pendingAchievements.has(id)) return;
+    if (!state.ws) return;
+    pendingAchievements.add(id);
+    if (!wsSend({ type: 'achievement-unlock', id })) pendingAchievements.delete(id);
+  }
+
+  function onAchievementUnlocked(msg) {
+    const def = achievementDef(msg && msg.id);
+    if (!def) return;
+    pendingAchievements.delete(msg.id);
+    const had = hasAchievement(msg.id);
+    if (!state.achievements || typeof state.achievements !== 'object') state.achievements = {};
+    state.achievements[msg.id] = Number(msg.ts) || Date.now();
+    const meEntry = state.users.get(state.me);
+    if (meEntry) {
+      if (!meEntry.achievements || typeof meEntry.achievements !== 'object') meEntry.achievements = {};
+      meEntry.achievements[msg.id] = state.achievements[msg.id];
+    }
+    renderAchievementsIfOpen();
+    refreshProfileIfOpen();
+    if (!had) {
+      showToast(`🏆 Достижение: «${def.title}»`, 4500);
+      if (state.soundOn) tone(880, 0.12, 0.06, 0, 'sine', 'notify');
+    }
+  }
+
+  function renderAchievementsIfOpen() {
+    if (state.settingsSection === 'achievements' && els.settingsModal && !els.settingsModal.hidden) renderAchievementsPane();
+  }
+
+  function renderAchievementsPane() {
+    if (!els.achList) return;
+    const own = state.achievements || {};
+    const got = ACHIEVEMENTS.filter((a) => Object.prototype.hasOwnProperty.call(own, a.id)).length;
+    if (els.achSummary) els.achSummary.textContent = `Получено ${got} из ${ACHIEVEMENTS.length}`;
+    els.achList.textContent = '';
+    for (const a of ACHIEVEMENTS) {
+      const earned = Object.prototype.hasOwnProperty.call(own, a.id);
+      const row = document.createElement('div');
+      row.className = 'ach-row' + (earned ? ' earned' : '');
+      row.dataset.id = a.id;
+      const ico = document.createElement('div');
+      ico.className = 'ach-ico';
+      ico.textContent = a.icon;
+      const meta = document.createElement('div');
+      meta.className = 'ach-meta';
+      const title = document.createElement('div');
+      title.className = 'ach-title';
+      title.textContent = a.title;
+      const desc = document.createElement('div');
+      desc.className = 'ach-desc';
+      desc.textContent = a.desc;
+      meta.append(title, desc);
+      const stateEl = document.createElement('div');
+      stateEl.className = 'ach-state';
+      if (earned) {
+        const d = new Date(Number(own[a.id]) || 0);
+        stateEl.textContent = 'получено ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+      } else {
+        stateEl.textContent = 'не получено';
+      }
+      row.append(ico, meta, stateEl);
+      els.achList.appendChild(row);
+    }
+  }
+
+  function renderProfileAchievements(isMe, u) {
+    const box = els.profileAch;
+    if (!box) return;
+    box.textContent = '';
+    const own = isMe ? (state.achievements || {}) : ((u && u.achievements && typeof u.achievements === 'object') ? u.achievements : {});
+    const earned = ACHIEVEMENTS.filter((a) => Object.prototype.hasOwnProperty.call(own, a.id));
+    if (!earned.length) {
+      const empty = document.createElement('div');
+      empty.className = 'profile-ach-empty';
+      empty.textContent = 'Достижений пока нет';
+      box.appendChild(empty);
+      return;
+    }
+    const head = document.createElement('div');
+    head.className = 'profile-ach-head';
+    head.textContent = `Достижения · ${earned.length} из ${ACHIEVEMENTS.length}`;
+    box.appendChild(head);
+    const grid = document.createElement('div');
+    grid.className = 'profile-ach-grid';
+    for (const a of earned) {
+      const chip = document.createElement('div');
+      chip.className = 'profile-ach-chip';
+      chip.title = `${a.title} — ${a.desc}`;
+      const ico = document.createElement('span');
+      ico.className = 'profile-ach-ico';
+      ico.textContent = a.icon;
+      const nm = document.createElement('span');
+      nm.className = 'profile-ach-name';
+      nm.textContent = a.title;
+      chip.append(ico, nm);
+      grid.appendChild(chip);
+    }
+    box.appendChild(grid);
   }
 
   // ------------------------------------------------------------------ Звук
@@ -1179,6 +1316,9 @@
       case 'messages_read':
         onMessagesRead(msg);
         break;
+      case 'achievement_unlocked':
+        onAchievementUnlocked(msg);
+        break;
       case 'message':
         onIncomingMessage(msg);
         break;
@@ -1349,6 +1489,8 @@
     if (els.adminTab) els.adminTab.hidden = !state.isAdmin;
     if (els.slotAdmin777) els.slotAdmin777.hidden = !state.isAdmin;
     if (!state.isAdmin) adminReset();
+    state.achievements = (msg.achievements && typeof msg.achievements === 'object') ? { ...msg.achievements } : {};
+    renderAchievementsIfOpen();
     loadUnread();
     if (msg.unread && typeof msg.unread === 'object') {
       const fromServer = new Map();
@@ -1402,6 +1544,16 @@
 
   function onPresence(users) {
     state.users = new Map((users || []).map((u) => [u.name, u]));
+    const meEntry = state.me ? state.users.get(state.me) : null;
+    if (meEntry && meEntry.achievements && typeof meEntry.achievements === 'object') {
+      const merged = { ...(state.achievements || {}) };
+      for (const [k, v] of Object.entries(meEntry.achievements)) if (!Object.prototype.hasOwnProperty.call(merged, k)) merged[k] = v;
+      if (Object.keys(merged).length !== Object.keys(state.achievements || {}).length) {
+        state.achievements = merged;
+        renderAchievementsIfOpen();
+        refreshProfileIfOpen();
+      }
+    }
     if (state.peer && !isPeerAvailable(state.peer)) {
       state.peer = null;
       els.app.classList.remove('chat-open');
@@ -1433,6 +1585,7 @@
     if (isNew && msg.group.createdBy === state.me) {
       // Создатель сразу попадает в чат новой группы
       lastCreatedByMe = g.id;
+      unlockAchievement('first_group');
       openChat({ type: 'group', id: g.id });
       return;
     }
@@ -2498,6 +2651,8 @@
   function sendAttachmentMessage(attachment) {
     const peer = state.peer;
     if (!peer) return;
+    if (attachment && attachment.kind === 'voice') unlockAchievement('first_voice');
+    if (attachment && attachment.kind === 'circle') unlockAchievement('first_circle');
     if (state.editing) {
       state.editing = null;
       if (els.editBar) els.editBar.hidden = true;
@@ -4923,6 +5078,7 @@
     const bio = (u.bio || '').trim();
     els.profileBio.textContent = bio || (isMe ? 'Описание не заполнено. Добавьте его в настройках.' : 'Описание не заполнено.');
     els.profileBio.classList.toggle('empty', !bio);
+    renderProfileAchievements(isMe, u);
     const friend = !isMe && isFriend(u);
     const incoming = !isMe && !friend ? findIncomingRequest(u) : null;
     const outgoing = !isMe && !friend && hasOutgoingRequest(u);
@@ -5302,7 +5458,7 @@
   }
 
   function setSettingsSection(section) {
-    const allowed = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'about'];
+    const allowed = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'achievements', 'about'];
     if (state.isAdmin) allowed.push('admin');
     const sec = allowed.includes(section) ? section : 'profile';
     state.settingsSection = sec;
@@ -5315,6 +5471,7 @@
     if (sec === 'wheel') { drawWheel(); renderWheelLegend(); }
     if (sec === 'casino') initSlotMachine();
     if (sec === 'sound') syncSoundControls();
+    if (sec === 'achievements') renderAchievementsPane();
     if (sec === 'admin') { renderAdminAll(); loadAdminUsers(); }
   }
 
@@ -5445,6 +5602,7 @@
 
   function onFriendsUpdated(msg) {
     state.friends = new Set((msg && msg.friends) || []);
+    if (state.friends.size > 0) unlockAchievement('first_friend');
     refreshProfileIfOpen();
     renderUsers();
     updateAboutStats();
@@ -6199,6 +6357,10 @@
   }
 
   function renderChessStatus(g) {
+    if (g && g.over && g.winner && g.color) {
+      if (g.winner === g.color) unlockAchievement('chess_win');
+      else unlockAchievement('chess_lose');
+    }
     if (!els.chessStatus) return;
     let text = '';
     let cls = '';
@@ -6970,7 +7132,17 @@
     wheelLater(() => { if (state.wheelEffectActive) endWheelEffect(); }, Math.round(longest * 1000) + 700);
   }
 
+  const WHEEL_ACHIEVEMENTS = {
+    screamer: 'wheel_screamer',
+    close: 'wheel_close',
+    elephant: 'wheel_elephant',
+    spiders: 'wheel_spiders',
+    medusa: 'wheel_medusa',
+    cats: 'wheel_cats',
+  };
+
   function runWheelPrize(prize) {
+    if (prize && WHEEL_ACHIEVEMENTS[prize.id]) unlockAchievement(WHEEL_ACHIEVEMENTS[prize.id]);
     state.wheelEffectActive = true;
     clearWheelTimers();
     wheelAudios = [];
@@ -7307,7 +7479,7 @@
         else if (outcome.type === 'fruit') els.slotResult.textContent = outcome.fruit + ' ' + outcome.fruit + ' ' + outcome.fruit + ' — фруктовый выигрыш!';
         else els.slotResult.textContent = 'Ничего не выпало';
       }
-      if (outcome.type === '777') openSlotEffect('jackpot');
+      if (outcome.type === '777') { unlockAchievement('casino_777'); openSlotEffect('jackpot'); }
       else if (outcome.type === 'fruit') openSlotEffect('fruit');
     }, 420 + 2650 + 100));
   }
@@ -7424,6 +7596,7 @@
   function slotAdminTrigger777() {
     if (!state.isAdmin) return;
     if (slotBusy) return;
+    unlockAchievement('casino_777');
     slotSetStatic(['7', '7', '7']);
     if (els.slotResult) {
       els.slotResult.hidden = false;

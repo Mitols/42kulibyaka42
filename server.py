@@ -56,6 +56,24 @@ UPLOAD_MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "g
 AVATAR_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$")
 USERNAME_DIGITS = 8
 RESERVED_USERNAMES = {"mitols": "@42424242"}
+# Каталог достижений: id -> название и условие (иконки и тексты интерфейса — на клиенте)
+ACHIEVEMENTS = {
+    "chess_win": {"title": "да похоже ты Магнус", "desc": "Выиграй в шахматах"},
+    "chess_lose": {"title": "падение королевства", "desc": "Проиграй в шахматах"},
+    "wheel_screamer": {"title": "ааа вырубай", "desc": "Выбей скример в колесе"},
+    "wheel_close": {"title": "тьма", "desc": "Выбей конец сайта в колесе"},
+    "wheel_elephant": {"title": "вы видите слона в комнате?", "desc": "Выбей слонов в колесе"},
+    "wheel_spiders": {"title": "милые создания", "desc": "Выбей пауков в колесе"},
+    "wheel_medusa": {"title": "а типа туса джуса?", "desc": "Выбей тусу медузу в колесе"},
+    "wheel_cats": {"title": "мяу", "desc": "Выбей котиков в колесе"},
+    "casino_777": {"title": "777", "desc": "Выбей 777 в Казинаке"},
+    "messages_100": {"title": "основа развития человека", "desc": "Напиши 100 сообщений"},
+    "messages_1000": {"title": "летописец", "desc": "Напиши 1000 сообщений"},
+    "first_friend": {"title": "не один на свете", "desc": "Добавь первого друга"},
+    "first_group": {"title": "коллектив", "desc": "Создай первую группу"},
+    "first_voice": {"title": "голос поколения", "desc": "Отправь голосовое сообщение"},
+    "first_circle": {"title": "в кадре", "desc": "Отправь видеокружок"},
+}
 MIN_PASSWORD = 4
 MAX_PASSWORD = 128
 NAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё0-9 _.\-]{2,24}$")
@@ -341,6 +359,9 @@ def ensure_usernames():
             if not isinstance(entry.get(field), list):
                 entry[field] = []
                 changed = True
+        if not isinstance(entry.get("achievements"), dict):
+            entry["achievements"] = {}
+            changed = True
     if changed:
         save_db()
         print("[db] юзернеймы пользователей обновлены", flush=True)
@@ -871,6 +892,7 @@ def public_users():
             "bio": entry.get("bio", ""),
             "avatar": entry.get("avatar", ""),
             "admin": is_admin_entry(entry),
+            "achievements": dict(entry.get("achievements") or {}),
         }
         for entry in db["users"].values()
     ]
@@ -954,6 +976,31 @@ def unread_counts_for(name):
     return counts
 
 
+def award_achievement(entry, aid):
+    """Выдаёт достижение пользователю (если ещё не выдано). Возвращает True при выдаче."""
+    if not isinstance(entry, dict) or aid not in ACHIEVEMENTS:
+        return False
+    ach = entry.get("achievements")
+    if not isinstance(ach, dict):
+        ach = {}
+        entry["achievements"] = ach
+    if aid in ach:
+        return False
+    ach[aid] = int(time.time() * 1000)
+    return True
+
+
+async def handle_achievement(ws, me, msg):
+    entry = db["users"].get(find_user_key(me))
+    aid = str(msg.get("id") or "")
+    if entry is None or aid not in ACHIEVEMENTS:
+        return
+    if award_achievement(entry, aid):
+        save_db()
+        await send_json(ws, {"type": "achievement_unlocked", "id": aid, "ts": entry["achievements"][aid]})
+        await broadcast_presence()
+
+
 async def send_welcome(ws, entry):
     await send_json(
         ws,
@@ -975,6 +1022,7 @@ async def send_welcome(ws, entry):
             "users": public_users(),
             "groups": public_groups(entry["name"]),
             "unread": unread_counts_for(entry["name"]),
+            "achievements": dict(entry.get("achievements") or {}),
             "chessGames": chess_games_for(entry["name"]),
             "admin": is_admin_entry(entry),
         },
@@ -1300,6 +1348,30 @@ async def handle_upload(ws, me, msg):
     await send_json(ws, {"type": "upload_result", "reqId": msg.get("reqId"), "attachment": attachment})
 
 
+def count_message_awards(me):
+    """Считает отправленные сообщения пользователя; возвращает новые достижения по порогам."""
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return []
+    cnt = int(entry.get("msgCount") or 0) + 1
+    entry["msgCount"] = cnt
+    awarded = []
+    if cnt >= 100 and award_achievement(entry, "messages_100"):
+        awarded.append("messages_100")
+    if cnt >= 1000 and award_achievement(entry, "messages_1000"):
+        awarded.append("messages_1000")
+    return awarded
+
+
+async def announce_awards(ws, me, awards):
+    if not awards:
+        return
+    ach = (db["users"].get(find_user_key(me)) or {}).get("achievements") or {}
+    for aid in awards:
+        await send_json(ws, {"type": "achievement_unlocked", "id": aid, "ts": ach.get(aid, 0)})
+    await broadcast_presence()
+
+
 async def handle_chat(ws, me, msg):
     kind = msg.get("type")
 
@@ -1315,6 +1387,7 @@ async def handle_chat(ws, me, msg):
             gid = msg.get("groupId")
             if me not in group["members"]:
                 return
+            awards = count_message_awards(me)
             rec = {
                 "id": secrets.token_hex(8),
                 "from": me,
@@ -1339,11 +1412,13 @@ async def handle_chat(ws, me, msg):
                         await mws.send(payload)
                     except ConnectionClosed:
                         pass
+            await announce_awards(ws, me, awards)
             return
 
         to = resolve_user(msg.get("to"))
         if not to:
             return
+        awards = count_message_awards(me)
         rec = {
             "id": secrets.token_hex(8),
             "from": me,
@@ -1360,6 +1435,7 @@ async def handle_chat(ws, me, msg):
         if target_ws is not None and to != me:
             await send_json(target_ws, {"type": "message", **rec})
         await send_json(ws, {"type": "message", **rec, "tempId": msg.get("tempId")})
+        await announce_awards(ws, me, awards)
         return
 
     if kind in ("message-edit", "message-delete"):
@@ -2492,6 +2568,9 @@ async def handle_message(ws, me, msg):
     kind = msg.get("type")
     if kind == "upload":
         await handle_upload(ws, me, msg)
+        return
+    if kind == "achievement-unlock":
+        await handle_achievement(ws, me, msg)
         return
     if isinstance(kind, str) and kind.startswith("admin-"):
         await handle_admin(ws, me, msg)
