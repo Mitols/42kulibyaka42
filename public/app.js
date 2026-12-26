@@ -1914,13 +1914,25 @@
     return rb.includes(m.to);
   }
 
-  function buildReadTicks(m) {
+  function isMessageReadByMe(m) {
+    if (!m) return false;
+    if (m.system) return true;
+    if (m.from === state.me) return isMessageRead(m);
+    if (m.pending) return false;
+    const rb = Array.isArray(m.readBy) ? m.readBy : [];
+    return rb.includes(state.me);
+  }
+
+  function buildReadTicks(m, mine) {
     const tick = document.createElement('span');
-    const read = isMessageRead(m);
+    const read = mine === false ? isMessageReadByMe(m) : isMessageRead(m);
     tick.className = 'msg-ticks' + (read ? ' read' : '');
     tick.textContent = read ? '\u2713\u2713' : '\u2713';
-    tick.title = read ? 'Прочитано' : 'Отправлено, не прочитано';
-    tick.setAttribute('aria-label', read ? 'Прочитано' : 'Отправлено, не прочитано');
+    let label;
+    if (read) label = 'Прочитано';
+    else label = mine === false ? 'Не прочитано' : 'Отправлено, не прочитано';
+    tick.title = label;
+    tick.setAttribute('aria-label', label);
     return tick;
   }
 
@@ -1985,9 +1997,10 @@
       const editedMark = m.edited ? ' · изменено' : '';
       if (m.from === state.me) {
         meta.textContent = fmtTime(m.ts) + editedMark + (m.pending ? ' · отправляется' : '');
-        if (!m.pending) meta.appendChild(buildReadTicks(m));
+        if (!m.pending) meta.appendChild(buildReadTicks(m, true));
       } else {
         meta.textContent = fmtTime(m.ts) + editedMark;
+        meta.appendChild(buildReadTicks(m, false));
       }
       bubble.append(text);
       if (m.attachment) bubble.appendChild(buildAttachmentNode(m.attachment));
@@ -2401,13 +2414,30 @@
     else if (key.startsWith('u:')) wsSend({ type: 'read', with: key.slice(2) });
   }
 
+  function markThreadReadLocally(key) {
+    const list = state.messages.get(key);
+    if (!list || !list.length || !state.me) return false;
+    let changed = false;
+    for (const m of list) {
+      if (!m || m.from === state.me || m.system || m.pending || !m.id) continue;
+      if (!Array.isArray(m.readBy)) m.readBy = [];
+      if (!m.readBy.includes(state.me)) {
+        m.readBy.push(state.me);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function markRead(key) {
     if ((state.unread.get(key) || 0) > 0) {
       state.unread.delete(key);
       saveUnread();
       updateTitleBadge();
     }
+    const changed = markThreadReadLocally(key);
     sendReadReceipt(key);
+    if (changed && state.peer && peerKey(state.peer) === key) renderMessages();
   }
 
   function onTyping(key, from) {
