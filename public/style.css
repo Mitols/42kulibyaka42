@@ -2341,6 +2341,7 @@ body[data-theme="light"] .msg-file { background: rgba(0, 0, 0, 0.06); }
 .wheel-elephant-item {
   position: absolute;
   left: 0;
+  bottom: 6vh;
   animation: elephantRun 7.4s linear both;
   will-change: transform;
 }
@@ -2348,17 +2349,17 @@ body[data-theme="light"] .msg-file { background: rgba(0, 0, 0, 0.06); }
   display: block;
   width: 100%;
   height: auto;
-  filter: drop-shadow(0 18px 14px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 4px 3px rgba(0, 0, 0, 0.5));
   animation: elephantBob 0.34s ease-in-out infinite;
-  transform-origin: 55% 85%;
+  transform-origin: 55% 92%;
 }
 @keyframes elephantRun {
   from { transform: translateX(-46vw); }
   to { transform: translateX(112vw); }
 }
 @keyframes elephantBob {
-  0%, 100% { transform: translateY(0) rotate(-1.4deg) scaleY(1); }
-  50% { transform: translateY(-16px) rotate(1.8deg) scaleY(0.97); }
+  0%, 100% { transform: translateY(0) rotate(-1.1deg) scaleY(1); }
+  50% { transform: translateY(-3.4%) rotate(1.4deg) scaleY(0.965); }
 }
 body.wheel-shake #app,
 body.wheel-shake .chess-window,

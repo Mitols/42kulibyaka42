@@ -7096,18 +7096,18 @@
     box.textContent = '';
     box.hidden = false;
     const herd = [
-      { bottom: '1vh', width: 'min(38vw, 440px)', delay: 0, dur: 7.2 },
-      { bottom: '14vh', width: 'min(31vw, 360px)', delay: 0.3, dur: 7.7 },
-      { bottom: '26vh', width: 'min(26vw, 300px)', delay: 0.65, dur: 6.9 },
-      { bottom: '6vh', width: 'min(22vw, 250px)', delay: 1.0, dur: 7.9 },
-      { bottom: '19vh', width: 'min(18vw, 210px)', delay: 1.3, dur: 7.4 },
+      { width: 'min(40vw, 460px)', delay: 0, dur: 7.2, z: 5 },
+      { width: 'min(32vw, 370px)', delay: 0.3, dur: 7.7, z: 4 },
+      { width: 'min(26vw, 300px)', delay: 0.65, dur: 6.9, z: 3 },
+      { width: 'min(21vw, 240px)', delay: 1.0, dur: 7.9, z: 2 },
+      { width: 'min(17vw, 195px)', delay: 1.3, dur: 7.4, z: 1 },
     ];
     let longest = 0;
     for (const h of herd) {
       const item = document.createElement('div');
       item.className = 'wheel-elephant-item';
-      item.style.bottom = h.bottom;
       item.style.width = h.width;
+      item.style.zIndex = String(h.z);
       item.style.animationDelay = h.delay + 's';
       item.style.animationDuration = h.dur + 's';
       const img = document.createElement('img');
