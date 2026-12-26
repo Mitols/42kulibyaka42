@@ -2707,6 +2707,7 @@ body.wheel-shake .modal-card {
 }
 .slot-machine {
   --slot-h: 220px;
+  --lever-travel: 60px;
   position: relative;
 }
 .slot-body {
@@ -2785,7 +2786,7 @@ body.wheel-shake .modal-card {
   right: -64px;
   top: 50%;
   width: 74px;
-  height: 226px;
+  height: 236px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -2810,10 +2811,10 @@ body.wheel-shake .modal-card {
 .slot-lever-arm {
   position: absolute;
   z-index: 1;
-  bottom: 32px;
+  bottom: 44px;
   left: 50%;
   width: 14px;
-  height: 140px;
+  height: 150px;
   margin-left: -7px;
   border-radius: 7px;
   background: linear-gradient(90deg, #7a7a7a, #f5f5f5 45%, #8d8d8d);
@@ -2838,10 +2839,12 @@ body.wheel-shake .modal-card {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
 }
 @keyframes slotLeverPull {
-  0% { transform: translateY(0) rotate(-3deg); }
-  50% { transform: translateY(58px) rotate(7deg); }
-  76% { transform: translateY(92px) rotate(11deg); }
-  100% { transform: translateY(92px) rotate(11deg); }
+  0% { transform: translateY(0) rotate(-2deg); }
+  18% { transform: translateY(-4px) rotate(-4deg); }
+  55% { transform: translateY(var(--lever-travel, 60px)) rotate(6deg); }
+  70% { transform: translateY(calc(var(--lever-travel, 60px) - 12px)) rotate(4deg); }
+  84% { transform: translateY(var(--lever-travel, 60px)) rotate(6deg); }
+  100% { transform: translateY(var(--lever-travel, 60px)) rotate(6deg); }
 }
 .slot-result {
   margin: 10px auto 2px;
@@ -2896,6 +2899,16 @@ body.wheel-shake .modal-card {
 }
 .slot-fx.fruit .slot-fx-video.alpha-fallback {
   mix-blend-mode: screen;
+}
+.slot-fx.jackpot .slot-fx-video {
+  animation: slotVideoShake 0.22s linear infinite;
+}
+@keyframes slotVideoShake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  20% { transform: translate3d(-7px, 4px, 0) rotate(-0.7deg) scale(1.012); }
+  40% { transform: translate3d(7px, -4px, 0) rotate(0.7deg) scale(1.012); }
+  60% { transform: translate3d(-5px, -3px, 0) rotate(-0.5deg) scale(1.012); }
+  80% { transform: translate3d(5px, 3px, 0) rotate(0.5deg) scale(1.012); }
 }
 .slot-fx-fall {
   position: absolute;
@@ -2967,9 +2980,9 @@ body.slot-shake #bg-video-auth {
 }
 @media (max-width: 560px) {
   .slot-stage { padding-right: 50px; }
-  .slot-machine { --slot-h: 154px; }
-  .slot-lever { right: -46px; width: 62px; height: 184px; }
-  .slot-lever-arm { height: 110px; bottom: 28px; width: 12px; margin-left: -6px; }
+  .slot-machine { --slot-h: 154px; --lever-travel: 48px; }
+  .slot-lever { right: -46px; width: 62px; height: 198px; }
+  .slot-lever-arm { height: 122px; bottom: 38px; width: 12px; margin-left: -6px; }
   .slot-lever-knob { width: 30px; height: 30px; margin-left: -15px; top: -13px; }
   .slot-lever-post { height: 30px; bottom: 11px; width: 32px; margin-left: -16px; }
   .slot-top-deco { font-size: 20px; padding-bottom: 8px; }

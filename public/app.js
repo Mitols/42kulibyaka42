@@ -6258,6 +6258,163 @@
   let slotBusy = false;
   let slotFxActive = false;
 
+  function slotVolume() {
+    return wheelVolume();
+  }
+
+  function slotPushSound() {
+    try {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const vol = slotVolume();
+      if (vol <= 0.001) return;
+      const t0 = ctx.currentTime;
+      // короткий щелчок-хруст механизма, затем скольжение ручки вниз
+      const len = Math.floor(ctx.sampleRate * 0.09);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i += 1) {
+        const env = Math.pow(1 - i / len, 2.2);
+        data[i] = (Math.random() * 2 - 1) * env * 0.55;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1500, t0);
+      filt.frequency.exponentialRampToValueAtTime(420, t0 + 0.09);
+      filt.Q.value = 1.4;
+      const g1 = ctx.createGain();
+      g1.gain.setValueAtTime(0.35 * vol, t0);
+      src.connect(filt).connect(g1).connect(ctx.destination);
+      src.start(t0);
+      // низкий «дёрг» рычага
+      const osc = ctx.createOscillator();
+      const g2 = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, t0);
+      osc.frequency.exponentialRampToValueAtTime(72, t0 + 0.26);
+      g2.gain.setValueAtTime(0.0001, t0);
+      g2.gain.exponentialRampToValueAtTime(0.22 * vol, t0 + 0.02);
+      g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
+      osc.connect(g2).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.37);
+      // металлический звон пружины в конце хода
+      tone(980, 0.12, 0.05, 0.26, 'square');
+      tone(1480, 0.16, 0.035, 0.28, 'sine');
+    } catch (e) { /* звук не критичен */ }
+  }
+
+  let slotSpinSoundTimer = null;
+  function stopSlotSpinSound() {
+    if (slotSpinSoundTimer) { clearInterval(slotSpinSoundTimer); slotSpinSoundTimer = null; }
+  }
+
+  function startSlotSpinSound() {
+    stopSlotSpinSound();
+    const click = () => {
+      try {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        const vol = slotVolume();
+        if (vol <= 0.001) return;
+        const t0 = ctx.currentTime;
+        const len = Math.floor(ctx.sampleRate * 0.022);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i += 1) {
+          const env = Math.pow(1 - i / len, 1.8);
+          data[i] = (Math.random() * 2 - 1) * env;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.value = 1900 + Math.random() * 500;
+        filt.Q.value = 2.5;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.24 * vol, t0);
+        src.connect(filt).connect(g).connect(ctx.destination);
+        src.start(t0);
+        const osc = ctx.createOscillator();
+        const g2 = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(320 + Math.random() * 60, t0);
+        osc.frequency.exponentialRampToValueAtTime(180, t0 + 0.03);
+        g2.gain.setValueAtTime(0.06 * vol, t0);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.035);
+        osc.connect(g2).connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.04);
+      } catch (e) { /* ok */ }
+    };
+    click();
+    slotSpinSoundTimer = setInterval(click, 72);
+    slotTimers.push(setTimeout(stopSlotSpinSound, 420 + 2650 + 60));
+  }
+
+  function slotStopSound() {
+    stopSlotSpinSound();
+    try {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const vol = slotVolume();
+      if (vol <= 0.001) return;
+      const t0 = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(150, t0);
+      osc.frequency.exponentialRampToValueAtTime(58, t0 + 0.16);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.3 * vol, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.23);
+      const len = Math.floor(ctx.sampleRate * 0.05);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i += 1) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = 900;
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.3 * vol, t0);
+      src.connect(filt).connect(g2).connect(ctx.destination);
+      src.start(t0);
+    } catch (e) { /* ok */ }
+  }
+
+  function slotReelStopSound(index) {
+    try {
+      const base = 520 - index * 70;
+      tone(base, 0.09, 0.08, 0, 'triangle');
+      tone(base * 1.5, 0.1, 0.05, 0.02, 'sine');
+      const ctx = ensureAudio();
+      if (ctx) {
+        const t0 = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(140, t0);
+        osc.frequency.exponentialRampToValueAtTime(60, t0 + 0.1);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.2 * slotVolume(), t0 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.15);
+      }
+    } catch (e) { /* ok */ }
+  }
+
   function slotPickOutcome() {
     const r = Math.random();
     if (r < SLOT_JACKPOT_CHANCE) {
@@ -6339,19 +6496,28 @@
     if (!state.me) return;
     slotBusy = true;
     els.slotLever.disabled = true;
+    els.slotLever.classList.remove('pulled');
+    void els.slotLever.offsetWidth;
     els.slotLever.classList.add('pulled');
+    slotPushSound();
     if (els.slotResult) { els.slotResult.hidden = true; els.slotResult.textContent = ''; }
     for (const t of slotTimers) clearTimeout(t);
     slotTimers = [];
     const outcome = slotPickOutcome();
     const durations = [1900, 2300, 2650];
     slotTimers.push(setTimeout(() => {
+      startSlotSpinSound();
       for (let i = 0; i < 3; i += 1) slotSpinReel(i, outcome.symbols[i], durations[i]);
     }, 420));
+    slotTimers.push(setTimeout(() => { slotReelStopSound(0); }, 420 + durations[0]));
+    slotTimers.push(setTimeout(() => { slotReelStopSound(1); }, 420 + durations[1]));
+    slotTimers.push(setTimeout(() => { slotReelStopSound(2); }, 420 + durations[2]));
     slotTimers.push(setTimeout(() => {
       if (els.slotLever) els.slotLever.classList.remove('pulled');
-    }, 820));
+    }, 1180));
     slotTimers.push(setTimeout(() => {
+      stopSlotSpinSound();
+      slotStopSound();
       slotSetStatic(outcome.symbols);
       slotBusy = false;
       if (els.slotLever) els.slotLever.disabled = false;
