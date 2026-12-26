@@ -6244,7 +6244,7 @@
   renderWheelLegend();
 
   // ------------------------------------------------------------------ Казинак
-  const SLOT_SYMBOLS = ['🍒', '🍋', '🍉', '🍍', '🍓', '7️⃣', '🔔', '💎'];
+  const SLOT_SYMBOLS = ['🍒', '🍋', '🍉', '🍍', '🍓', '7', '🔔', '💎'];
   const SLOT_FRUITS = ['🍒', '🍋', '🍉', '🍍', '🍓'];
   const SLOT_JACKPOT_CHANCE = 0.001;
   const SLOT_FRUIT_WIN_CHANCE = 0.12;
@@ -6261,7 +6261,7 @@
   function slotPickOutcome() {
     const r = Math.random();
     if (r < SLOT_JACKPOT_CHANCE) {
-      return { type: '777', symbols: ['7️⃣', '7️⃣', '7️⃣'] };
+      return { type: '777', symbols: ['7', '7', '7'] };
     }
     if (r < SLOT_JACKPOT_CHANCE + SLOT_FRUIT_WIN_CHANCE) {
       const fruit = SLOT_FRUITS[Math.min(SLOT_FRUITS.length - 1, Math.floor(Math.random() * SLOT_FRUITS.length))] || SLOT_FRUITS[0];
@@ -6280,7 +6280,16 @@
   function slotSymbolEl(sym) {
     const el = document.createElement('div');
     el.className = 'slot-symbol';
-    el.textContent = sym;
+    if (sym === '7') {
+      const img = document.createElement('img');
+      img.className = 'slot-symbol-img';
+      img.src = 'media/casino/seven.png';
+      img.alt = '7';
+      img.draggable = false;
+      el.appendChild(img);
+    } else {
+      el.textContent = sym;
+    }
     return el;
   }
 
@@ -6299,7 +6308,7 @@
     const strips = [$('slot-strip-0'), $('slot-strip-1'), $('slot-strip-2')];
     if (!strips[0] || !strips[1] || !strips[2]) return;
     if (!strips[0].childElementCount) {
-      slotSetStatic(['🍒', '7️⃣', '🍋']);
+      slotSetStatic(['🍒', '7', '🍋']);
     }
     if (els.slotLever && !slotBusy && !slotFxActive) els.slotLever.disabled = false;
   }
@@ -6337,22 +6346,24 @@
     const outcome = slotPickOutcome();
     const durations = [1900, 2300, 2650];
     slotTimers.push(setTimeout(() => {
-      if (els.slotLever) els.slotLever.classList.remove('pulled');
       for (let i = 0; i < 3; i += 1) slotSpinReel(i, outcome.symbols[i], durations[i]);
-    }, 260));
+    }, 420));
+    slotTimers.push(setTimeout(() => {
+      if (els.slotLever) els.slotLever.classList.remove('pulled');
+    }, 820));
     slotTimers.push(setTimeout(() => {
       slotSetStatic(outcome.symbols);
       slotBusy = false;
       if (els.slotLever) els.slotLever.disabled = false;
       if (els.slotResult) {
         els.slotResult.hidden = false;
-        if (outcome.type === '777') els.slotResult.textContent = '7️⃣ 7️⃣ 7️⃣ — ДЖЕКПОТ!';
+        if (outcome.type === '777') els.slotResult.textContent = '777 — ДЖЕКПОТ!';
         else if (outcome.type === 'fruit') els.slotResult.textContent = outcome.fruit + ' ' + outcome.fruit + ' ' + outcome.fruit + ' — фруктовый выигрыш!';
         else els.slotResult.textContent = 'Ничего не выпало';
       }
       if (outcome.type === '777') openSlotEffect('jackpot');
       else if (outcome.type === 'fruit') openSlotEffect('fruit');
-    }, 260 + 2650 + 90));
+    }, 420 + 2650 + 100));
   }
 
   function slotStopFalling() {
@@ -6362,14 +6373,20 @@
 
   function slotSpawnFallItem() {
     if (!els.slotFxFall) return;
-    const el = document.createElement('span');
     const isSeven = Math.random() < 0.5;
-    const size = Math.round(24 + Math.random() * 28);
-    el.className = 'slot-fall-item ' + (isSeven ? 'slot-fall-seven' : 'slot-fall-coin');
-    el.textContent = isSeven ? '7' : '₽';
+    const size = Math.round(26 + Math.random() * 30);
+    let el;
     if (isSeven) {
-      el.style.fontSize = size + 'px';
+      el = document.createElement('img');
+      el.src = 'media/casino/seven.png';
+      el.alt = '7';
+      el.draggable = false;
+      el.className = 'slot-fall-item slot-fall-seven';
+      el.style.width = Math.round(size * 1.12) + 'px';
     } else {
+      el = document.createElement('span');
+      el.textContent = '₽';
+      el.className = 'slot-fall-item slot-fall-coin';
       const coin = Math.round(size * 1.15);
       el.style.width = coin + 'px';
       el.style.height = coin + 'px';

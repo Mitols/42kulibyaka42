@@ -2698,54 +2698,61 @@ body.wheel-shake .modal-card {
 
 /* --- Казинак --- */
 .slot-stage {
-  width: min(100%, 460px);
+  width: min(100%, 580px);
   margin: 8px auto 4px;
-  padding-right: 58px;
+  padding-right: 72px;
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
 }
 .slot-machine {
-  --slot-h: 170px;
+  --slot-h: 220px;
   position: relative;
 }
 .slot-body {
   position: relative;
   background: linear-gradient(180deg, #8a2222, #551212 58%, #2e0909);
-  border: 6px solid #f2c14e;
-  border-radius: 22px;
-  padding: 14px 14px 16px;
+  border: 7px solid #f2c14e;
+  border-radius: 26px;
+  padding: 16px 16px 18px;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55), inset 0 3px 0 rgba(255, 255, 255, 0.25);
 }
 .slot-top-deco {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 10px 8px;
+  padding: 0 12px 10px;
   color: #ffe08a;
   font-weight: 900;
-  font-size: 22px;
+  font-size: 26px;
   letter-spacing: 1px;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
 }
 .slot-top-deco span:nth-child(2) {
-  font-size: 28px;
+  font-size: 32px;
   color: #fff3c4;
+}
+.slot-top-seven {
+  display: block;
+  height: 40px;
+  width: auto;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+  -webkit-user-drag: none;
 }
 .slot-reels {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  padding: 9px;
+  gap: 10px;
+  padding: 11px;
   background: #180808;
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85);
 }
 .slot-reel {
   position: relative;
   height: var(--slot-h);
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 12px;
   background: linear-gradient(180deg, #fffdf5, #f2ead7 50%, #d9ceb4);
   box-shadow: inset 0 9px 14px rgba(0, 0, 0, 0.25), inset 0 -9px 14px rgba(0, 0, 0, 0.25);
 }
@@ -2760,61 +2767,81 @@ body.wheel-shake .modal-card {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(46px, 13vw, 84px);
+  font-size: clamp(58px, 15vw, 104px);
   line-height: 1;
   user-select: none;
 }
+.slot-symbol-img {
+  display: block;
+  width: 76%;
+  max-width: 100px;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.28));
+}
 .slot-lever {
   position: absolute;
-  right: -52px;
+  right: -64px;
   top: 50%;
-  width: 56px;
-  height: 190px;
+  width: 74px;
+  height: 226px;
   padding: 0;
   border: 0;
   background: transparent;
   transform: translateY(-50%);
   cursor: pointer;
+  overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 }
 .slot-lever:disabled { cursor: default; opacity: 0.72; }
 .slot-lever-post {
   position: absolute;
-  bottom: 18px;
+  z-index: 2;
+  bottom: 14px;
   left: 50%;
-  width: 30px;
-  height: 28px;
-  margin-left: -15px;
-  border-radius: 7px 7px 5px 5px;
+  width: 38px;
+  height: 34px;
+  margin-left: -19px;
+  border-radius: 8px 8px 5px 5px;
   background: linear-gradient(180deg, #ececec, #8b8b8b 55%, #4f4f4f);
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.45);
 }
 .slot-lever-arm {
   position: absolute;
-  bottom: 38px;
+  z-index: 1;
+  bottom: 32px;
   left: 50%;
-  width: 12px;
-  height: 118px;
-  margin-left: -6px;
-  border-radius: 6px;
+  width: 14px;
+  height: 140px;
+  margin-left: -7px;
+  border-radius: 7px;
   background: linear-gradient(90deg, #7a7a7a, #f5f5f5 45%, #8d8d8d);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
   transform-origin: 50% 100%;
   transform: rotate(0deg);
-  transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.3, 1.1), filter 0.15s ease;
+  transition: transform 0.28s cubic-bezier(0.22, 0.9, 0.3, 1.15);
 }
 .slot-lever:hover .slot-lever-arm { filter: brightness(1.08); }
-.slot-lever.pulled .slot-lever-arm { transform: rotate(64deg); }
+.slot-lever.pulled .slot-lever-arm {
+  animation: slotLeverPull 0.62s cubic-bezier(0.25, 0.8, 0.3, 1) both;
+}
 .slot-lever-knob {
   position: absolute;
-  top: -13px;
+  top: -16px;
   left: 50%;
-  width: 30px;
-  height: 30px;
-  margin-left: -15px;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #ffb3b3, #e53935 55%, #7f0f0f 100%);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+@keyframes slotLeverPull {
+  0% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(58px) rotate(7deg); }
+  76% { transform: translateY(92px) rotate(11deg); }
+  100% { transform: translateY(92px) rotate(11deg); }
 }
 .slot-result {
   margin: 10px auto 2px;
@@ -2889,12 +2916,9 @@ body.wheel-shake .modal-card {
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
 }
 .slot-fall-seven {
-  font-family: "Arial Black", Impact, Arial, sans-serif;
-  font-weight: 900;
-  color: #ffd54a;
-  -webkit-text-stroke: 2px #7a2b00;
-  text-shadow: 0 3px 0 #a84b00, 0 6px 12px rgba(0, 0, 0, 0.5);
-  line-height: 0.9;
+  display: block;
+  height: auto;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.5));
 }
 .slot-fall-coin {
   display: flex;
@@ -2942,14 +2966,16 @@ body.slot-shake #bg-video-auth {
   animation: slotShake 0.36s linear infinite;
 }
 @media (max-width: 560px) {
-  .slot-stage { padding-right: 46px; }
-  .slot-machine { --slot-h: 138px; }
-  .slot-lever { right: -42px; height: 150px; }
-  .slot-lever-arm { height: 88px; bottom: 34px; }
-  .slot-lever-post { bottom: 14px; }
-  .slot-top-deco { font-size: 18px; padding-bottom: 6px; }
-  .slot-top-deco span:nth-child(2) { font-size: 22px; }
-  .slot-symbol { font-size: 54px; }
+  .slot-stage { padding-right: 50px; }
+  .slot-machine { --slot-h: 154px; }
+  .slot-lever { right: -46px; width: 62px; height: 184px; }
+  .slot-lever-arm { height: 110px; bottom: 28px; width: 12px; margin-left: -6px; }
+  .slot-lever-knob { width: 30px; height: 30px; margin-left: -15px; top: -13px; }
+  .slot-lever-post { height: 30px; bottom: 11px; width: 32px; margin-left: -16px; }
+  .slot-top-deco { font-size: 20px; padding-bottom: 8px; }
+  .slot-top-seven { height: 30px; }
+  .slot-symbol { font-size: 56px; }
+  .slot-symbol-img { max-width: 76px; }
   .slot-fx-video { max-width: 90vw; max-height: 70vh; }
   .slot-fx.fruit .slot-fx-video { max-width: 90vw; max-height: 64vh; }
 }
