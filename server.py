@@ -870,6 +870,7 @@ def public_users():
             "lastSeen": int(entry.get("lastSeen", 0) or 0),
             "bio": entry.get("bio", ""),
             "avatar": entry.get("avatar", ""),
+            "admin": is_admin_entry(entry),
         }
         for entry in db["users"].values()
     ]
@@ -2287,6 +2288,7 @@ def admin_users_payload():
                 "lastSeen": int(entry.get("lastSeen", 0) or 0),
                 "created": int(entry.get("created", 0) or 0),
                 "friends": len(entry.get("friends") or []),
+                "admin": is_admin_entry(entry),
             }
         )
     out.sort(key=lambda u: u["name"].casefold())

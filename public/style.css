@@ -3129,3 +3129,35 @@ body[data-theme="light"] .voice-msg { background: rgba(0, 0, 0, 0.06); }
 .msg.circle-bubble.out { flex-direction: column; align-items: flex-end; }
 .msg.circle-bubble.in { flex-direction: column; align-items: flex-start; }
 .msg.circle-bubble > .avatar { display: none; }
+/* --- фиолетовая галочка администратора рядом с ником --- */
+.admin-check { display: inline-flex; align-items: center; margin-left: 4px; color: #b15cff; vertical-align: -2px; line-height: 1; flex: 0 0 auto; }
+.admin-check svg { display: block; width: 15px; height: 15px; filter: drop-shadow(0 0 4px rgba(177, 92, 255, 0.55)); }
+.msg-author .admin-check svg,
+.admin-msg-author .admin-check svg { width: 12px; height: 12px; }
+.msg-author .admin-check,
+.admin-msg-author .admin-check { margin-left: 3px; }
+
+/* --- кнопка 777 для администратора в «Казинаке» --- */
+.settings-pane[data-pane="casino"] { position: relative; min-height: 100%; }
+.slot-admin-777 {
+  position: absolute;
+  left: 2px;
+  bottom: 6px;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 3px solid #f2c14e;
+  background: radial-gradient(circle at 35% 30%, #ff7667, #d32b2b 55%, #7c1111 100%);
+  color: #ffe08a;
+  font: 900 17px/1 'Arial Black', Arial, sans-serif;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  padding: 0;
+}
+.slot-admin-777:hover { filter: brightness(1.1); }
+.slot-admin-777:active { transform: scale(0.96); }

@@ -248,6 +248,7 @@
     membersTitle: $('members-title'),
     membersSub: $('members-sub'),
     membersList: $('members-list'),
+    slotAdmin777: $('slot-admin-777'),
   };
 
   const LS_TOKEN = 'volna_token';
@@ -449,6 +450,30 @@
     el.className = 'avatar group';
     paintGroupAvatar(el, group.name);
     return el;
+  }
+
+  function userIsAdmin(name) {
+    if (!name) return false;
+    if (state.me && name === state.me && state.isAdmin) return true;
+    const u = state.users.get(name);
+    return !!(u && u.admin);
+  }
+
+  function appendAdminCheck(el, name) {
+    if (!el || !userIsAdmin(name)) return;
+    const badge = document.createElement('span');
+    badge.className = 'admin-check';
+    badge.title = 'Администратор';
+    badge.setAttribute('aria-label', 'Администратор');
+    badge.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="10.2" fill="currentColor" opacity="0.22"/><path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M7.3 12.3l3.2 3.2 6.2-6.6"/></svg>';
+    el.appendChild(badge);
+  }
+
+  function setUserName(el, name, suffix) {
+    if (!el) return;
+    el.textContent = name == null ? '' : String(name);
+    if (suffix) el.appendChild(document.createTextNode(String(suffix)));
+    appendAdminCheck(el, name);
   }
 
   // ------------------------------------------------------------------ Звук
@@ -1319,6 +1344,7 @@
     state.chessGames = new Map((msg.chessGames || []).map((g) => [g.id, g]));
     state.isAdmin = !!msg.admin;
     if (els.adminTab) els.adminTab.hidden = !state.isAdmin;
+    if (els.slotAdmin777) els.slotAdmin777.hidden = !state.isAdmin;
     if (!state.isAdmin) adminReset();
     loadUnread();
     updateTitleBadge();
@@ -1329,7 +1355,7 @@
     els.app.hidden = false;
     setBgMode('app');
 
-    els.meName.textContent = state.me;
+    setUserName(els.meName, state.me);
     paintAvatar(els.meAvatar, state.me);
     setConnStatus('в сети', false);
 
@@ -1612,7 +1638,7 @@
     meta.className = 'user-meta';
     const nameEl = document.createElement('div');
     nameEl.className = 'user-name';
-    nameEl.textContent = u.name;
+      setUserName(nameEl, u.name);
     const subEl = document.createElement('div');
     subEl.className = 'user-sub' + (u.online ? ' online' : '');
     const statusText = userStatusText(u);
@@ -1686,7 +1712,7 @@
     meta.className = 'user-meta';
     const nameEl = document.createElement('div');
     nameEl.className = 'user-name';
-    nameEl.textContent = u.name;
+      setUserName(nameEl, u.name);
     const subEl = document.createElement('div');
     subEl.className = 'user-sub' + (u.online ? ' online' : '');
     subEl.textContent = userStatusText(u);
@@ -1839,7 +1865,7 @@
 
     paintAvatar(els.peerAvatar, name);
     addDot(els.peerAvatar, online);
-    els.peerName.textContent = name;
+    setUserName(els.peerName, name);
     if (els.peerOpenProfile) els.peerOpenProfile.title = 'Открыть профиль';
 
     if (typingHere) {
@@ -1909,8 +1935,8 @@
       if (peer && peer.type === 'group' && m.from !== state.me) {
         const author = document.createElement('div');
         author.className = 'msg-author';
-        author.textContent = m.from;
         author.style.color = `hsl(${hashHue(m.from)} 78% 72%)`;
+        setUserName(author, m.from);
         bubble.appendChild(author);
       }
       const text = document.createElement('div');
@@ -2873,7 +2899,7 @@
       av.style.fontSize = '14px';
       const name = document.createElement('span');
       name.className = 'pick-name';
-      name.textContent = u.name;
+      setUserName(name, u.name);
       const status = document.createElement('span');
       status.className = 'pick-status' + (u.online ? ' online' : '');
       status.textContent = userStatusText(u);
@@ -2945,7 +2971,7 @@
         av.style.fontSize = '14px';
         const name = document.createElement('span');
         name.className = 'pick-name';
-        name.textContent = u.name;
+        setUserName(name, u.name);
         const status = document.createElement('span');
         status.className = 'pick-status' + (u.online ? ' online' : '');
         status.textContent = userStatusText(u);
@@ -4787,7 +4813,7 @@
       : state.users.get(name);
     if (!isMe && !u) { closeProfile(); return; }
     paintAvatar(els.profileAvatar, name, u.avatar || '');
-    els.profileName.textContent = name;
+    setUserName(els.profileName, name);
     els.profileUsername.textContent = u.username || '';
     els.profileUsername.hidden = !u.username;
     const online = isMe || !!u.online;
@@ -4902,7 +4928,7 @@
       meta.className = 'member-meta';
       const nm = document.createElement('div');
       nm.className = 'member-name';
-      nm.textContent = row.name + (row.name === state.me ? ' (вы)' : '');
+      setUserName(nm, row.name, row.name === state.me ? ' (вы)' : '');
       const sub = document.createElement('div');
       sub.className = 'member-sub';
       sub.textContent = [row.u.username || '', row.u.online ? 'в сети' : 'не в сети'].filter(Boolean).join(' · ');
@@ -4959,6 +4985,7 @@
     state.adminDialogsList = [];
     state.adminThread = null;
     if (els.adminTab && !state.isAdmin) els.adminTab.hidden = true;
+    if (els.slotAdmin777 && !state.isAdmin) els.slotAdmin777.hidden = true;
     renderAdminAll();
   }
 
@@ -5003,7 +5030,7 @@
       meta.className = 'admin-user-meta';
       const nm = document.createElement('div');
       nm.className = 'admin-user-name';
-      nm.textContent = u.name;
+      setUserName(nm, u.name);
       const sub = document.createElement('div');
       sub.className = 'admin-user-sub';
       sub.textContent = [u.username || '', u.online ? 'в сети' : 'не в сети'].filter(Boolean).join(' · ');
@@ -5120,8 +5147,8 @@
       head.className = 'admin-msg-head';
       const who = document.createElement('span');
       who.className = 'admin-msg-author';
-      who.textContent = m.from || '—';
       who.style.color = `hsl(${hashHue(m.from)} 78% 62%)`;
+      setUserName(who, m.from || '—');
       const when = document.createElement('span');
       when.className = 'admin-msg-time';
       when.textContent = fmtTime(m.ts) + (m.edited ? ' · изменено' : '');
@@ -5198,7 +5225,7 @@
     if (els.pwOld) els.pwOld.value = '';
     if (els.pwNew) els.pwNew.value = '';
     if (els.pwNew2) els.pwNew2.value = '';
-    els.settingsMeName.textContent = state.me;
+    setUserName(els.settingsMeName, state.me);
     fillProfileForm();
     setSettingsSection(section || state.settingsSection || 'profile');
     syncThemeControls();
@@ -7293,8 +7320,20 @@
     }
   }
 
+  function slotAdminTrigger777() {
+    if (!state.isAdmin) return;
+    if (slotBusy) return;
+    slotSetStatic(['7', '7', '7']);
+    if (els.slotResult) {
+      els.slotResult.hidden = false;
+      els.slotResult.textContent = '777 — ДЖЕКПОТ!';
+    }
+    openSlotEffect('jackpot');
+  }
+
   if (els.slotLever) els.slotLever.addEventListener('click', pullSlotLever);
   if (els.slotFx) els.slotFx.addEventListener('click', closeSlotEffect);
+  if (els.slotAdmin777) els.slotAdmin777.addEventListener('click', slotAdminTrigger777);
   initSlotMachine();
 
   // ------------------------------------------------------------------ Проверка микрофона/камеры в настройках
