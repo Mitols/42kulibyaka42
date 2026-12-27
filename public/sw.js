@@ -1,4 +1,4 @@
-const CACHE = 'kulebaka-shell-v36';
+const CACHE = 'kulebaka-shell-v37';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
