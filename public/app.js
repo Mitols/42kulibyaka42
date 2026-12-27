@@ -47,6 +47,17 @@
     btnVideo: $('btn-video'),
     messages: $('messages'),
     msgMenu: $('msg-menu'),
+    chatMenu: $('chat-menu'),
+    pinBar: $('pin-bar'),
+    pinBarText: $('pin-bar-text'),
+    pinBarUnpin: $('pin-bar-unpin'),
+    blockedNote: $('blocked-note'),
+    blockedNoteText: $('blocked-note-text'),
+    blockedNoteUnblock: $('blocked-note-unblock'),
+    btnArchive: $('btn-archive'),
+    forwardModal: $('forward-modal'),
+    forwardList: $('forward-list'),
+    forwardClose: $('forward-close'),
     editBar: $('edit-bar'),
     editCancel: $('edit-cancel'),
     composer: $('composer'),
@@ -119,6 +130,7 @@
     profileMessage: $('profile-message'),
     profileCall: $('profile-call'),
     profileRemoveFriend: $('profile-remove-friend'),
+    profileBlock: $('profile-block'),
     profileEdit: $('profile-edit'),
     settingsModal: $('settings-modal'),
     settingsClose: $('settings-close'),
@@ -317,6 +329,10 @@
     settingsSection: 'profile',
     isAdmin: false,
     achievements: {},
+    blocked: new Set(),
+    archived: new Set(),
+    archiveOpen: false,
+    forwardMsgId: null,
     adminUsersList: [],
     adminUser: null,
     adminDialogsList: [],
@@ -446,6 +462,7 @@
     const el = document.createElement('div');
     el.className = 'avatar';
     paintAvatar(el, name);
+    if (name) el.dataset.avatarUser = name;
     if (online !== undefined) addDot(el, online);
     return el;
   }
@@ -1173,11 +1190,17 @@
     state.friends = new Set();
     state.friendRequests = [];
     state.friendOut = new Set();
+    state.blocked = new Set();
+    state.archived = new Set();
+    state.archiveOpen = false;
+    state.forwardMsgId = null;
     state.chess = null;
     state.chessGames = new Map();
     if (state.wheelEffectActive) endWheelEffect();
     state.editing = null;
     closeMessageMenu();
+    closeChatMenu();
+    closeForwardModal();
     state.typing = null;
   }
 
@@ -1235,6 +1258,196 @@
       return state.groups.has(peer.id);
     }
     return state.users.has(peer.name);
+  }
+
+  // ------------------------------------------------------------------ Блокировки, архив, закрепление, пересылка
+
+  function isUserBlocked(name) {
+    return !!name && state.blocked.has(name);
+  }
+
+  function removePendingMessage(tempId) {
+    if (!tempId) return;
+    for (const [key, list] of state.messages) {
+      const idx = list.findIndex((m) => m && m.pending && (m.tempId === tempId || m.id === tempId));
+      if (idx !== -1) {
+        list.splice(idx, 1);
+        if (state.peer && peerKey(state.peer) === key) renderMessages();
+        else renderUsers();
+        return;
+      }
+    }
+  }
+
+  function onBlockedUpdated(msg) {
+    state.blocked = new Set(Array.isArray(msg && msg.blocked) ? msg.blocked : []);
+    refreshProfileIfOpen();
+    renderPeerHeader();
+    updateBlockUi();
+    renderUsers();
+  }
+
+  function updateBlockUi() {
+    const peer = state.peer;
+    const blocked = !!(peer && peer.type === 'user' && isUserBlocked(peer.name));
+    if (els.blockedNote) els.blockedNote.hidden = !blocked;
+    if (els.composer) els.composer.hidden = blocked;
+    if (blocked && state.editing) cancelEditMessage(false);
+    updateArchiveButton();
+  }
+
+  function updateArchiveButton() {
+    if (!els.btnArchive || !state.peer) return;
+    const arch = state.archived.has(peerKey(state.peer));
+    els.btnArchive.classList.toggle('archived', arch);
+    els.btnArchive.title = arch ? 'Убрать из архива' : 'В архив';
+    els.btnArchive.setAttribute('aria-label', els.btnArchive.title);
+  }
+
+  function toggleArchive(key, archived) {
+    if (!key) return;
+    if (!wsSend({ type: 'chat-archive', key, archived })) {
+      if (!state.ws) showToast('Нет соединения с сервером');
+    }
+  }
+
+  function onMessagePinned(msg) {
+    if (!msg || !msg.id) return;
+    const other = msg.from === state.me ? msg.to : msg.from;
+    const key = msg.groupId ? groupKey(msg.groupId) : (other ? userKey(other) : null);
+    if (!key) return;
+    const list = state.messages.get(key);
+    const pinned = Number(msg.pinned) || 0;
+    if (list) {
+      for (const m of list) {
+        if (!m || m.system || m.pending) continue;
+        if (m.id === msg.id) {
+          if (pinned) m.pinned = pinned;
+          else delete m.pinned;
+        } else if (pinned && m.pinned) {
+          delete m.pinned;
+        }
+      }
+    }
+    if (state.peer && peerKey(state.peer) === key) renderMessages();
+  }
+
+  function closeChatMenu() {
+    if (els.chatMenu) els.chatMenu.hidden = true;
+  }
+
+  function openChatMenu(e, peer) {
+    if (!els.chatMenu || !peer) return;
+    if (e && e.preventDefault) e.preventDefault();
+    closeMessageMenu();
+    closeChatMenu();
+    const menu = els.chatMenu;
+    menu.textContent = '';
+    const key = peerKey(peer);
+    const archived = state.archived.has(key);
+    const addItem = (icon, label, fn) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const ico = document.createElement('span');
+      ico.textContent = icon;
+      const txt = document.createElement('span');
+      txt.textContent = label;
+      btn.append(ico, txt);
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        closeChatMenu();
+        fn();
+      });
+      menu.appendChild(btn);
+    };
+    if (peer.type === 'user') addItem('👤', 'Открыть профиль', () => openProfile(peer.name));
+    addItem(archived ? '📂' : '🗄️', archived ? 'Убрать из архива' : 'Архивировать', () => toggleArchive(key, !archived));
+    menu.hidden = false;
+    const mw = menu.offsetWidth || 200;
+    const mh = menu.offsetHeight || 100;
+    const x = e && typeof e.clientX === 'number' && e.clientX ? e.clientX : 40;
+    const y = e && typeof e.clientY === 'number' && e.clientY ? e.clientY : 40;
+    menu.style.left = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - mw - 8)) + 'px';
+    menu.style.top = (y + mh > window.innerHeight - 8 ? Math.max(8, y - mh) : y) + 'px';
+  }
+
+  function closeForwardModal() {
+    state.forwardMsgId = null;
+    if (els.forwardModal) els.forwardModal.hidden = true;
+  }
+
+  function openForwardModal(msgId) {
+    if (!els.forwardModal || !els.forwardList) return;
+    state.forwardMsgId = msgId;
+    renderForwardList();
+    els.forwardModal.hidden = false;
+  }
+
+  function renderForwardList() {
+    const list = els.forwardList;
+    list.textContent = '';
+    const groups = [...state.groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    const friends = [...state.users.values()]
+      .filter((u) => u.name !== state.me && isFriend(u))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    if (!groups.length && !friends.length) {
+      const empty = document.createElement('div');
+      empty.className = 'forward-empty';
+      empty.textContent = 'Некуда пересылать: добавьте друзей или создайте группу.';
+      list.appendChild(empty);
+      return;
+    }
+    const makeRow = (av, title, sub, peer) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'forward-row';
+      row.appendChild(av);
+      const meta = document.createElement('div');
+      meta.className = 'forward-meta';
+      const nm = document.createElement('div');
+      nm.className = 'forward-name';
+      nm.textContent = title;
+      const sb = document.createElement('div');
+      sb.className = 'forward-sub';
+      sb.textContent = sub;
+      meta.append(nm, sb);
+      row.appendChild(meta);
+      row.addEventListener('click', () => {
+        sendForward(state.forwardMsgId, peer);
+        closeForwardModal();
+      });
+      return row;
+    };
+    if (groups.length) {
+      const head = document.createElement('div');
+      head.className = 'list-head';
+      head.textContent = 'Группы';
+      list.appendChild(head);
+      for (const g of groups) {
+        const n = (g.members || []).length;
+        list.appendChild(makeRow(makeGroupAvatar(g), g.name, `группа · ${n} ${plural(n, 'участник', 'участника', 'участников')}`, { type: 'group', id: g.id }));
+      }
+    }
+    if (friends.length) {
+      const head = document.createElement('div');
+      head.className = 'list-head';
+      head.textContent = 'Друзья';
+      list.appendChild(head);
+      for (const u of friends) {
+        list.appendChild(makeRow(makeAvatar(u.name, !!u.online), u.name, u.username || (u.online ? 'в сети' : 'не в сети'), { type: 'user', name: u.name }));
+      }
+    }
+  }
+
+  function sendForward(msgId, peer) {
+    if (!msgId || !peer) return;
+    const tempId = 'f' + uuid();
+    const payload = peer.type === 'group'
+      ? { type: 'forward', id: msgId, groupId: peer.id, tempId }
+      : { type: 'forward', id: msgId, to: peer.name, tempId };
+    if (!wsSend(payload)) { showToast('Нет соединения — не удалось переслать'); return; }
+    const name = peer.type === 'group' ? ((state.groups.get(peer.id) || {}).name || 'группа') : peer.name;
+    showToast(`Переслано: ${name}`);
   }
 
   // ------------------------------------------------------------------ Обработка сообщений сервера
@@ -1314,7 +1527,19 @@
         else if (msg.error === 'self') showToast('Это ваш собственный юзернейм');
         else if (msg.error === 'already_friends') showToast('Вы уже друзья');
         else if (msg.error === 'no_request') showToast('Заявка уже неактуальна');
+        else if (msg.error === 'blocked') showToast('Нельзя добавить: пользователь заблокирован');
         else showToast('Не удалось добавить в друзья');
+        break;
+      case 'blocked_updated':
+        onBlockedUpdated(msg);
+        break;
+      case 'block_error':
+        showToast('Не удалось изменить блокировку');
+        break;
+      case 'archived_updated':
+        state.archived = new Set(Array.isArray(msg.archived) ? msg.archived : []);
+        renderUsers();
+        updateArchiveButton();
         break;
       case 'password_changed':
         onPasswordChanged();
@@ -1353,11 +1578,17 @@
       case 'message_deleted':
         onMessageDeleted(msg);
         break;
+      case 'message_pinned':
+        onMessagePinned(msg);
+        break;
       case 'message_error':
         if (msg.error === 'empty') showToast('Текст сообщения пуст');
         else if (msg.error === 'not_owner') showToast('Можно изменять или удалять только свои сообщения');
+        else if (msg.error === 'blocked') showToast('Сообщение не отправлено: переписка заблокирована', 3800);
+        else if (msg.error === 'not_member') showToast('Вы не участник этой группы');
         else showToast('Сообщение уже недоступно');
         if (state.editing && msg.id && state.editing.id === msg.id) cancelEditMessage(true);
+        if (msg.tempId) removePendingMessage(msg.tempId);
         break;
       case 'typing':
         onTyping(userKey(msg.from), msg.from);
@@ -1509,6 +1740,9 @@
     state.friends = new Set(msg.friends || []);
     state.friendRequests = Array.isArray(msg.friendRequests) ? msg.friendRequests : [];
     state.friendOut = new Set(msg.friendOut || []);
+    state.blocked = new Set(Array.isArray(msg.blocked) ? msg.blocked : []);
+    state.archived = new Set(Array.isArray(msg.archived) ? msg.archived : []);
+    state.archiveOpen = false;
     state.chessGames = new Map((msg.chessGames || []).map((g) => [g.id, g]));
     state.isAdmin = !!msg.admin;
     if (els.adminTab) els.adminTab.hidden = !state.isAdmin;
@@ -1536,6 +1770,7 @@
 
     setUserName(els.meName, state.me);
     paintAvatar(els.meAvatar, state.me);
+    if (els.meAvatar) els.meAvatar.dataset.avatarUser = state.me;
     setConnStatus('в сети', false);
 
     if (state.peer && isPeerAvailable(state.peer)) {
@@ -1791,26 +2026,90 @@
     const friends = allUsers
       .filter((u) => isFriend(u))
       .sort((a, b) => (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name, 'ru'));
+    const isArch = (key) => state.archived.has(key);
+    const groupsArchived = groups.filter((g) => isArch(groupKey(g.id)));
+    const groupsVisible = groups.filter((g) => !isArch(groupKey(g.id)));
+    const friendsArchived = friends.filter((u) => isArch(userKey(u.name)));
+    const friendsVisible = friends.filter((u) => !isArch(userKey(u.name)));
 
-    if (groups.length) {
+    if (groupsArchived.length || friendsArchived.length) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'user archive-row' + (state.archiveOpen ? ' active' : '');
+      const ico = document.createElement('span');
+      ico.className = 'archive-ico';
+      ico.textContent = '📦';
+      row.appendChild(ico);
+      const meta = document.createElement('div');
+      meta.className = 'user-meta';
+      const nm = document.createElement('div');
+      nm.className = 'user-name';
+      nm.textContent = 'Архив';
+      const sub = document.createElement('div');
+      sub.className = 'user-sub';
+      const total = groupsArchived.length + friendsArchived.length;
+      let unreadArch = 0;
+      for (const g of groupsArchived) unreadArch += state.unread.get(groupKey(g.id)) || 0;
+      for (const u of friendsArchived) unreadArch += state.unread.get(userKey(u.name)) || 0;
+      sub.textContent = `${total} ${plural(total, 'чат', 'чата', 'чатов')} · нажмите, чтобы ${state.archiveOpen ? 'свернуть' : 'открыть'}`;
+      meta.append(nm, sub);
+      row.appendChild(meta);
+      if (unreadArch > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = unreadArch > 99 ? '99+' : String(unreadArch);
+        row.appendChild(badge);
+      }
+      row.addEventListener('click', () => {
+        state.archiveOpen = !state.archiveOpen;
+        renderUsers();
+      });
+      els.users.appendChild(row);
+    } else if (state.archiveOpen) {
+      state.archiveOpen = false;
+    }
+
+    if (state.archiveOpen && (groupsArchived.length || friendsArchived.length)) {
+      if (groupsArchived.length) {
+        const head = document.createElement('div');
+        head.className = 'list-head';
+        head.textContent = 'Архив · группы';
+        els.users.appendChild(head);
+        for (const g of groupsArchived) els.users.appendChild(buildGroupItem(g, activeKey));
+      }
+      if (friendsArchived.length) {
+        const head = document.createElement('div');
+        head.className = 'list-head';
+        head.textContent = 'Архив · чаты';
+        els.users.appendChild(head);
+        for (const u of friendsArchived) els.users.appendChild(buildUserItem(u, activeKey));
+      }
+      return;
+    }
+
+    if (groupsVisible.length) {
       const head = document.createElement('div');
       head.className = 'list-head';
       head.textContent = 'Группы';
       els.users.appendChild(head);
-      for (const g of groups) els.users.appendChild(buildGroupItem(g, activeKey));
+      for (const g of groupsVisible) els.users.appendChild(buildGroupItem(g, activeKey));
     }
-    if (friends.length) {
+    if (friendsVisible.length) {
       const head = document.createElement('div');
       head.className = 'list-head';
       head.textContent = 'Друзья';
       els.users.appendChild(head);
-      for (const u of friends) els.users.appendChild(buildUserItem(u, activeKey));
+      for (const u of friendsVisible) els.users.appendChild(buildUserItem(u, activeKey));
     } else {
       const empty = document.createElement('div');
       empty.className = 'users-empty';
-      empty.textContent = groups.length
-        ? 'Друзей пока нет. Найдите человека по имени или @юзернейму через поиск и добавьте в друзья.'
-        : 'Друзей пока нет. Введите имя или @юзернейм в поиске (например @42424242), откройте профиль и добавьте в друзья.';
+      if (friendsArchived.length) {
+        empty.textContent = 'Все друзья в архиве — откройте «Архив» выше.';
+      } else if (groupsVisible.length) {
+        empty.textContent = 'Друзей пока нет. Найдите человека по имени или @юзернейму через поиск и добавьте в друзья.';
+      } else {
+        empty.textContent = 'Друзей пока нет. Введите имя или @юзернейм в поиске (например @42424242), откройте профиль и добавьте в друзья.';
+      }
       els.users.appendChild(empty);
     }
   }
@@ -1917,6 +2216,7 @@
       item.appendChild(badge);
     }
     item.addEventListener('click', () => openChat({ type: 'user', name: u.name }));
+    item.addEventListener('contextmenu', (e) => openChatMenu(e, { type: 'user', name: u.name }));
     return item;
   }
 
@@ -1947,6 +2247,7 @@
       item.appendChild(badge);
     }
     item.addEventListener('click', () => openChat({ type: 'group', id: g.id }));
+    item.addEventListener('contextmenu', (e) => openChatMenu(e, { type: 'group', id: g.id }));
     return item;
   }
 
@@ -1977,6 +2278,7 @@
     renderPeerHeader();
     renderMessages();
     renderUsers();
+    updateBlockUi();
     if (peer.type === 'group') wsSend({ type: 'history', groupId: peer.id });
     else wsSend({ type: 'history', with: peer.name });
     if (window.matchMedia('(min-width: 761px)').matches) setTimeout(() => els.input.focus(), 0);
@@ -2023,6 +2325,7 @@
       const g = state.groups.get(peer.id);
       if (!g) return;
       paintGroupAvatar(els.peerAvatar, g.name);
+      if (els.peerAvatar) delete els.peerAvatar.dataset.avatarUser;
       els.peerName.textContent = g.name;
       if (els.peerOpenProfile) els.peerOpenProfile.title = 'Показать участников группы';
       const n = g.members.length;
@@ -2043,6 +2346,7 @@
       els.input.placeholder = `Сообщение в «${g.name}»…`;
       els.btnGroupAdd.hidden = false;
       els.btnGroupLeave.hidden = false;
+      updateBlockUi();
       return;
     }
 
@@ -2054,6 +2358,7 @@
     const online = !!(u && u.online);
 
     paintAvatar(els.peerAvatar, name);
+    els.peerAvatar.dataset.avatarUser = name;
     addDot(els.peerAvatar, online);
     setUserName(els.peerName, name);
     if (els.peerOpenProfile) els.peerOpenProfile.title = 'Открыть профиль';
@@ -2074,6 +2379,7 @@
     els.btnCall.setAttribute('aria-label', 'Голосовой звонок');
     els.btnVideo.setAttribute('aria-label', 'Видеозвонок');
     els.input.placeholder = 'Сообщение…';
+    updateBlockUi();
   }
 
   function isMessageRead(m) {
@@ -2114,14 +2420,49 @@
     return tick;
   }
 
+  function updatePinBar(list) {
+    if (!els.pinBar) return;
+    const pinned = (list || []).find((m) => m && m.pinned && !m.pending && !m.system);
+    if (!pinned) {
+      els.pinBar.hidden = true;
+      delete els.pinBar.dataset.msgId;
+      return;
+    }
+    els.pinBar.hidden = false;
+    els.pinBar.dataset.msgId = pinned.id || '';
+    const prefix = pinned.from === state.me ? 'Вы: ' : `${pinned.from}: `;
+    let body = String(pinned.text || '').replace(/\s+/g, ' ').trim();
+    if (!body && pinned.attachment) {
+      body = pinned.attachment.kind === 'voice' ? 'Голосовое сообщение' : pinned.attachment.kind === 'circle' ? 'Видеокружок' : (pinned.attachment.name || 'Вложение');
+    }
+    if (els.pinBarText) els.pinBarText.textContent = prefix + body;
+  }
+
+  function scrollToMessage(id) {
+    if (!id || !els.messages) return;
+    const bubbles = els.messages.querySelectorAll('.msg[data-msg-id]');
+    for (const b of bubbles) {
+      if (b.dataset.msgId === id) {
+        b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        b.classList.remove('pin-flash');
+        void b.offsetWidth;
+        b.classList.add('pin-flash');
+        setTimeout(() => b.classList.remove('pin-flash'), 1600);
+        return;
+      }
+    }
+  }
+
   function renderMessages() {
     closeMessageMenu();
     const box = els.messages;
     box.textContent = '';
     const peer = state.peer;
     const list = peer ? getMsgs(peerKey(peer)) : [];
+    updatePinBar(list);
 
     if (!list.length) {
+      if (els.pinBar) els.pinBar.hidden = true;
       const note = document.createElement('div');
       note.className = 'messages-empty';
       const group = peer && peer.type === 'group' ? state.groups.get(peer.id) : null;
@@ -2167,6 +2508,12 @@
         setUserName(author, m.from);
         bubble.appendChild(author);
       }
+      if (m.forwarded && m.forwarded.from) {
+        const fwd = document.createElement('div');
+        fwd.className = 'msg-fwd';
+        fwd.textContent = `Переслано от ${m.forwarded.from}`;
+        bubble.appendChild(fwd);
+      }
       const text = document.createElement('div');
       text.className = 'msg-text';
       text.textContent = m.text || '';
@@ -2211,39 +2558,62 @@
     if (els.msgMenu) els.msgMenu.hidden = true;
   }
 
-  function openMessageMenu(bubble) {
+  function openMessageMenu(bubble, posX, posY) {
     if (!els.msgMenu) return;
     closeMessageMenu();
+    closeChatMenu();
     const id = bubble.dataset.msgId;
     const item = findMessageById(id);
     if (!item || item.msg.pending) return;
+    const m = item.msg;
+    const mine = m.from === state.me;
     const menu = els.msgMenu;
     menu.textContent = '';
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.innerHTML = '<span>✏️</span><span>Редактировать</span>';
-    editBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      closeMessageMenu();
-      startEditMessage(item.msg);
-    });
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'msg-menu-delete';
-    delBtn.innerHTML = '<span>🗑</span><span>Удалить</span>';
-    delBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      closeMessageMenu();
-      deleteMessage(item.msg);
-    });
-    menu.append(editBtn, delBtn);
+    const addItem = (icon, label, cls, fn) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (cls) btn.className = cls;
+      const ico = document.createElement('span');
+      ico.textContent = icon;
+      const txt = document.createElement('span');
+      txt.textContent = label;
+      btn.append(ico, txt);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeMessageMenu();
+        fn();
+      });
+      menu.appendChild(btn);
+    };
+    if (m.text) addItem('📋', 'Копировать текст', '', () => copyText(m.text, 'Текст скопирован'));
+    if (mine) addItem('✏️', 'Редактировать', '', () => startEditMessage(m));
+    addItem('↪️', 'Переслать в другой чат', '', () => openForwardModal(m.id));
+    if (state.peer) addItem('↩️', 'Переслать в этот же чат', '', () => sendForward(m.id, state.peer));
+    if (m.pinned) {
+      addItem('📍', 'Открепить сообщение', '', () => {
+        if (!wsSend({ type: 'message-unpin', id: m.id })) showToast('Нет соединения с сервером');
+      });
+    } else {
+      addItem('📌', 'Закрепить в чате', '', () => {
+        if (!wsSend({ type: 'message-pin', id: m.id })) showToast('Нет соединения с сервером');
+      });
+    }
+    if (mine) addItem('🗑', 'Удалить', 'msg-menu-delete', () => deleteMessage(m));
     menu.hidden = false;
-    const rect = bubble.getBoundingClientRect();
-    const mw = menu.offsetWidth || 190;
-    const mh = menu.offsetHeight || 96;
-    let left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - mw - 8));
-    let top = rect.bottom + 6;
-    if (top + mh > window.innerHeight - 8) top = Math.max(8, rect.top - mh - 6);
+    const mw = menu.offsetWidth || 220;
+    const mh = menu.offsetHeight || 200;
+    let left;
+    let top;
+    if (typeof posX === 'number' && typeof posY === 'number' && (posX || posY)) {
+      left = posX;
+      top = posY;
+    } else {
+      const rect = bubble.getBoundingClientRect();
+      left = rect.left;
+      top = rect.bottom + 6;
+    }
+    left = Math.min(Math.max(8, left), Math.max(8, window.innerWidth - mw - 8));
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, top - mh);
     menu.style.left = left + 'px';
     menu.style.top = top + 'px';
   }
@@ -3066,6 +3436,18 @@
   if (els.circleRecCancel) els.circleRecCancel.addEventListener('click', (e) => { e.stopPropagation(); stopCircleRecording(true); });
   if (els.imgViewerClose) els.imgViewerClose.addEventListener('click', closeImageViewer);
   if (els.imgViewer) els.imgViewer.addEventListener('click', (e) => { if (e.target === els.imgViewer) closeImageViewer(); });
+
+  // Нажатие на аватарку человека открывает фото на весь экран
+  document.addEventListener('click', (e) => {
+    const av = e.target && e.target.closest ? e.target.closest('.avatar[data-avatar-user]') : null;
+    if (!av) return;
+    const name = av.dataset.avatarUser;
+    const url = userAvatar(name);
+    if (!url) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openImageViewer(url, name);
+  }, true);
   document.addEventListener('click', (e) => {
     if (!els.emojiPanel || els.emojiPanel.hidden) return;
     if (els.emojiPanel.contains(e.target)) return;
@@ -3073,21 +3455,46 @@
     setEmojiPanel(false);
   });
 
-  els.messages.addEventListener('click', (e) => {
-    if (e.target.closest && (e.target.closest('.msg-img') || e.target.closest('.msg-file') || e.target.closest('a'))) return;
-    const bubble = e.target.closest ? e.target.closest('.msg.editable') : null;
+  els.messages.addEventListener('contextmenu', (e) => {
+    const bubble = e.target.closest ? e.target.closest('.msg[data-msg-id]') : null;
     if (!bubble) return;
-    openMessageMenu(bubble);
+    e.preventDefault();
+    openMessageMenu(bubble, e.clientX, e.clientY);
   });
 
+  let msgLongPressTimer = null;
+  const cancelMsgLongPress = () => {
+    if (msgLongPressTimer) {
+      clearTimeout(msgLongPressTimer);
+      msgLongPressTimer = null;
+    }
+  };
+  els.messages.addEventListener('touchstart', (e) => {
+    const bubble = e.target.closest ? e.target.closest('.msg[data-msg-id]') : null;
+    if (!bubble || !e.touches || !e.touches.length) return;
+    const touch = e.touches[0];
+    cancelMsgLongPress();
+    msgLongPressTimer = setTimeout(() => {
+      msgLongPressTimer = null;
+      openMessageMenu(bubble, touch.clientX, touch.clientY);
+    }, 520);
+  }, { passive: true });
+  els.messages.addEventListener('touchend', cancelMsgLongPress, { passive: true });
+  els.messages.addEventListener('touchmove', cancelMsgLongPress, { passive: true });
+  els.messages.addEventListener('touchcancel', cancelMsgLongPress, { passive: true });
+
   document.addEventListener('click', (e) => {
-    if (!els.msgMenu || els.msgMenu.hidden) return;
-    if (els.msgMenu.contains(e.target)) return;
-    if (e.target.closest && e.target.closest('.msg.editable')) return;
-    closeMessageMenu();
+    if (els.msgMenu && !els.msgMenu.hidden) {
+      if (els.msgMenu.contains(e.target)) return;
+      closeMessageMenu();
+    }
+    if (els.chatMenu && !els.chatMenu.hidden) {
+      if (els.chatMenu.contains(e.target)) return;
+      closeChatMenu();
+    }
   });
-  window.addEventListener('scroll', closeMessageMenu, true);
-  window.addEventListener('resize', closeMessageMenu);
+  window.addEventListener('scroll', () => { closeMessageMenu(); closeChatMenu(); }, true);
+  window.addEventListener('resize', () => { closeMessageMenu(); closeChatMenu(); });
 
   if (els.editCancel) els.editCancel.addEventListener('click', () => cancelEditMessage(false));
 
@@ -4013,6 +4420,7 @@
     const call = state.call;
     if (!call || call.id !== msg.callId) return;
     if (msg.reason === 'offline') showToast(`${call.peer} сейчас не в сети`);
+    else if (msg.reason === 'blocked') showToast('Звонок невозможен: переписка заблокирована');
     else showToast('Не удалось позвонить');
     endCall(false);
   }
@@ -5092,6 +5500,7 @@
       : state.users.get(name);
     if (!isMe && !u) { closeProfile(); return; }
     paintAvatar(els.profileAvatar, name, u.avatar || '');
+    els.profileAvatar.dataset.avatarUser = name;
     setUserName(els.profileName, name);
     els.profileUsername.textContent = u.username || '';
     els.profileUsername.hidden = !u.username;
@@ -5110,11 +5519,19 @@
     els.profileAddFriend.textContent = outgoing ? 'Запрос отправлен' : 'Добавить в друзья';
     if (els.profileAcceptFriend) els.profileAcceptFriend.hidden = !incoming;
     if (els.profileDeclineFriend) els.profileDeclineFriend.hidden = !incoming;
-    els.profileMessage.hidden = isMe || !friend;
-    els.profileCall.hidden = isMe || !friend;
+    const blocked = !isMe && isUserBlocked(name);
+    els.profileMessage.hidden = isMe || !friend || blocked;
+    els.profileCall.hidden = isMe || !friend || blocked;
     els.profileRemoveFriend.hidden = isMe || !friend;
     els.profileEdit.hidden = !isMe;
     els.profileCall.disabled = !online;
+    if (blocked) els.profileAddFriend.hidden = true;
+    if (els.profileBlock) {
+      els.profileBlock.hidden = isMe;
+      els.profileBlock.textContent = blocked ? 'Разблокировать' : 'Заблокировать';
+      els.profileBlock.classList.toggle('danger', !blocked);
+      els.profileBlock.classList.toggle('primary', blocked);
+    }
   }
 
   function refreshProfileIfOpen() {
@@ -5167,6 +5584,48 @@
     closeProfile();
     openSettings('profile');
   });
+  if (els.profileBlock) {
+    els.profileBlock.addEventListener('click', () => {
+      const name = profileModalName;
+      const u = name ? state.users.get(name) : null;
+      if (!u || !u.username) { showToast('У пользователя нет юзернейма'); return; }
+      const blocked = isUserBlocked(name);
+      if (!wsSend({ type: blocked ? 'unblock' : 'block', username: u.username })) showToast('Нет соединения с сервером');
+    });
+  }
+
+  // ------------------------------------------------------------------ Архив, закрепление, блокировка, пересылка (кнопки)
+
+  if (els.btnArchive) {
+    els.btnArchive.addEventListener('click', () => {
+      if (!state.peer) return;
+      const key = peerKey(state.peer);
+      toggleArchive(key, !state.archived.has(key));
+    });
+  }
+  if (els.pinBar) {
+    els.pinBar.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('#pin-bar-unpin')) return;
+      if (els.pinBar.dataset.msgId) scrollToMessage(els.pinBar.dataset.msgId);
+    });
+  }
+  if (els.pinBarUnpin) {
+    els.pinBarUnpin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = els.pinBar ? els.pinBar.dataset.msgId : '';
+      if (id && !wsSend({ type: 'message-unpin', id })) showToast('Нет соединения с сервером');
+    });
+  }
+  if (els.blockedNoteUnblock) {
+    els.blockedNoteUnblock.addEventListener('click', () => {
+      const peer = state.peer;
+      const u = peer && peer.type === 'user' ? state.users.get(peer.name) : null;
+      if (u && u.username) wsSend({ type: 'unblock', username: u.username });
+    });
+  }
+  if (els.forwardClose) els.forwardClose.addEventListener('click', closeForwardModal);
+  if (els.forwardModal) els.forwardModal.addEventListener('click', (e) => { if (e.target === els.forwardModal) closeForwardModal(); });
+
   // ------------------------------------------------------------------ Участники группы
   let membersGroupId = null;
 
@@ -5477,6 +5936,52 @@
     els.adminThreadBack.addEventListener('click', () => {
       state.adminThread = null;
       renderAdminMain();
+    });
+  }
+
+  const SETTINGS_TABS_META = {
+    profile: { color: '#3b82f6', sub: 'Имя, фото, описание' },
+    appearance: { color: '#8b5cf6', sub: 'Тема, фон, шрифт' },
+    notifications: { color: '#ef4444', sub: 'Звуки и уведомления' },
+    sound: { color: '#f59e0b', sub: 'Громкость и мелодия' },
+    security: { color: '#64748b', sub: 'Пароль и вход' },
+    calls: { color: '#22c55e', sub: 'Микрофон, камера, TURN' },
+    chess: { color: '#0ea5e9', sub: 'Партии с ботом и друзьями' },
+    wheel: { color: '#6366f1', sub: 'Крути колесо и выигрывай' },
+    casino: { color: '#dc2626', sub: 'Рычаг и джекпот 777' },
+    achievements: { color: '#eab308', sub: 'Награды за действия' },
+    admin: { color: '#14b8a6', sub: 'Пользователи и диалоги' },
+    about: { color: '#38bdf8', sub: 'Версия и статистика' },
+  };
+
+  function upgradeSettingsTabs() {
+    document.querySelectorAll('.settings-tab').forEach((tab) => {
+      if (tab.dataset.upgraded) return;
+      tab.dataset.upgraded = '1';
+      const meta = SETTINGS_TABS_META[tab.dataset.section]
+        || (tab.id === 'logout' ? { color: '#ef4444', sub: 'Выйти из аккаунта' } : { color: '#64748b', sub: '' });
+      const svg = tab.querySelector('svg');
+      const label = tab.querySelector(':scope > span');
+      const tile = document.createElement('span');
+      tile.className = 'settings-tile';
+      tile.style.setProperty('--tile', meta.color);
+      if (svg) {
+        svg.setAttribute('width', '22');
+        svg.setAttribute('height', '22');
+        tile.appendChild(svg);
+      }
+      const text = document.createElement('span');
+      text.className = 'settings-tab-text';
+      const title = document.createElement('span');
+      title.className = 'settings-tab-title';
+      if (label) title.textContent = label.textContent;
+      const sub = document.createElement('span');
+      sub.className = 'settings-tab-sub';
+      sub.textContent = meta.sub;
+      text.append(title, sub);
+      if (label) label.remove();
+      tab.insertBefore(tile, tab.firstChild);
+      tab.appendChild(text);
     });
   }
 
@@ -7695,6 +8200,8 @@
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (els.msgMenu && !els.msgMenu.hidden) { closeMessageMenu(); return; }
+    if (els.chatMenu && !els.chatMenu.hidden) { closeChatMenu(); return; }
+    if (els.forwardModal && !els.forwardModal.hidden) { closeForwardModal(); return; }
     if (circleRec) { stopCircleRecording(true); return; }
     if (voiceRec) { stopVoiceRecording(true); return; }
     if (state.editing) { cancelEditMessage(false); return; }
@@ -7710,6 +8217,7 @@
 
   // ------------------------------------------------------------------ Старт
 
+  upgradeSettingsTabs();
   buildAccentRow();
   try {
     state.soundOn = localStorage.getItem(LS_SOUND) !== '0';

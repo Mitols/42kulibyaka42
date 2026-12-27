@@ -422,6 +422,53 @@ def friend_requests_payload(entry):
     return {"type": "friend_requests_updated", "requests": friend_requests_for(entry), "outgoing": friend_out_for(entry)}
 
 
+def blocked_list(entry):
+    """Юзернеймы, которых пользователь заблокировал."""
+    if not isinstance(entry, dict):
+        return []
+    lst = entry.get("blocked")
+    if not isinstance(lst, list):
+        lst = []
+        entry["blocked"] = lst
+    return lst
+
+
+def blocked_names(entry):
+    """Имена заблокированных пользователей (для интерфейса)."""
+    out = []
+    for uname in blocked_list(entry):
+        target = find_user_by_username(uname)
+        if target is not None and target["name"] not in out:
+            out.append(target["name"])
+    return out
+
+
+def blocked_between(name_a, name_b):
+    """True, если хотя бы один из двоих заблокировал другого."""
+    if not name_a or not name_b or name_a == name_b:
+        return False
+    a = db["users"].get(find_user_key(name_a))
+    b = db["users"].get(find_user_key(name_b))
+    if a is None or b is None:
+        return False
+    ua = a.get("username") or ""
+    ub = b.get("username") or ""
+    if not ua or not ub:
+        return False
+    return ub in blocked_list(a) or ua in blocked_list(b)
+
+
+def archived_list(entry):
+    """Ключи чатов в архиве пользователя ('u:Имя' или 'g:gid')."""
+    if not isinstance(entry, dict):
+        return []
+    lst = entry.get("archived")
+    if not isinstance(lst, list):
+        lst = []
+        entry["archived"] = lst
+    return lst
+
+
 # ------------------------------------------------------------------------ Почта
 
 
@@ -1022,6 +1069,8 @@ async def send_welcome(ws, entry):
             "groups": public_groups(entry["name"]),
             "unread": unread_counts_for(entry["name"]),
             "achievements": dict(entry.get("achievements") or {}),
+            "blocked": blocked_names(entry),
+            "archived": list(archived_list(entry)),
             "chessGames": chess_games_for(entry["name"]),
             "admin": is_admin_entry(entry),
         },
@@ -1415,6 +1464,9 @@ async def handle_chat(ws, me, msg):
         to = resolve_user(msg.get("to"))
         if not to:
             return
+        if to != me and blocked_between(me, to):
+            await send_json(ws, {"type": "message_error", "error": "blocked", "tempId": msg.get("tempId"), "to": to})
+            return
         awards = count_message_awards(me)
         rec = {
             "id": secrets.token_hex(8),
@@ -1485,6 +1537,143 @@ async def handle_chat(ws, me, msg):
             tws = connections.get(name)
             if tws is not None:
                 await send_json(tws, payload)
+        return
+
+    if kind in ("message-pin", "message-unpin"):
+        mid = str(msg.get("id") or "")
+        rec = None
+        for m in db["messages"]:
+            if isinstance(m, dict) and m.get("id") == mid and not m.get("system"):
+                rec = m
+                break
+        if rec is None:
+            await send_json(ws, {"type": "message_error", "error": "not_found", "id": mid})
+            return
+        gid = rec.get("groupId")
+        if gid:
+            grp = resolve_group(gid)
+            allowed = grp is not None and me in (grp.get("members") or [])
+        else:
+            allowed = me in (rec.get("from"), rec.get("to"))
+        if not allowed:
+            await send_json(ws, {"type": "message_error", "error": "not_member", "id": mid})
+            return
+
+        def same_thread(m):
+            if not isinstance(m, dict) or m.get("system"):
+                return False
+            if gid:
+                return m.get("groupId") == gid
+            if m.get("groupId"):
+                return False
+            return {m.get("from"), m.get("to")} == {rec.get("from"), rec.get("to")}
+
+        if kind == "message-pin":
+            ts = int(time.time() * 1000)
+            for m in db["messages"]:
+                if m is not rec and same_thread(m) and m.get("pinned"):
+                    m.pop("pinned", None)
+            rec["pinned"] = ts
+            save_db()
+            pinned_val = ts
+        else:
+            changed = False
+            if rec.get("pinned"):
+                rec.pop("pinned", None)
+                changed = True
+            if changed:
+                save_db()
+            pinned_val = 0
+        payload = {
+            "type": "message_pinned",
+            "id": rec["id"],
+            "groupId": gid,
+            "from": rec.get("from"),
+            "to": rec.get("to"),
+            "pinned": pinned_val,
+        }
+        targets = set()
+        if gid:
+            grp = resolve_group(gid)
+            if grp is not None:
+                targets.update(grp["members"])
+        else:
+            for x in (rec.get("from"), rec.get("to")):
+                if x:
+                    targets.add(x)
+        for name in targets:
+            tws = connections.get(name)
+            if tws is not None:
+                send_json_nowait(tws, payload)
+        return
+
+    if kind == "forward":
+        fwd_temp = msg.get("tempId")
+        mid = str(msg.get("id") or "")
+        orig = None
+        for m in db["messages"]:
+            if isinstance(m, dict) and m.get("id") == mid and not m.get("system"):
+                orig = m
+                break
+        if orig is None:
+            await send_json(ws, {"type": "message_error", "error": "not_found", "id": mid, "tempId": fwd_temp})
+            return
+        ogid = orig.get("groupId")
+        if ogid:
+            ogrp = resolve_group(ogid)
+            allowed = ogrp is not None and me in (ogrp.get("members") or [])
+        else:
+            allowed = me in (orig.get("from"), orig.get("to"))
+        if not allowed:
+            await send_json(ws, {"type": "message_error", "error": "not_found", "id": mid, "tempId": fwd_temp})
+            return
+        fwd_text = str(orig.get("text") or "")[:MAX_TEXT]
+        fwd_attachment = json.loads(json.dumps(orig["attachment"])) if orig.get("attachment") else None
+        if not fwd_text and fwd_attachment is None:
+            return
+        base = {
+            "id": secrets.token_hex(8),
+            "from": me,
+            "text": fwd_text,
+            "ts": int(time.time() * 1000),
+            "readBy": [],
+            "forwarded": {"from": orig.get("from", ""), "ts": int(orig.get("ts") or 0)},
+        }
+        if fwd_attachment is not None:
+            base["attachment"] = fwd_attachment
+        tgroup = resolve_group(msg.get("groupId")) if msg.get("groupId") else None
+        if msg.get("groupId"):
+            if tgroup is None or me not in (tgroup.get("members") or []):
+                await send_json(ws, {"type": "message_error", "error": "not_member", "id": mid, "tempId": fwd_temp})
+                return
+            rec = {**base, "to": None, "groupId": msg.get("groupId")}
+            store_message(rec)
+            payload = json.dumps({"type": "message", **rec}, ensure_ascii=False)
+            for member in tgroup["members"]:
+                mws = connections.get(member)
+                if mws is None:
+                    continue
+                if member == me:
+                    await send_json(mws, {"type": "message", **rec, "tempId": msg.get("tempId")})
+                else:
+                    try:
+                        await mws.send(payload)
+                    except ConnectionClosed:
+                        pass
+            return
+        to = resolve_user(msg.get("to"))
+        if not to:
+            await send_json(ws, {"type": "message_error", "error": "not_found", "id": mid, "tempId": fwd_temp})
+            return
+        if to != me and blocked_between(me, to):
+            await send_json(ws, {"type": "message_error", "error": "blocked", "tempId": fwd_temp, "to": to})
+            return
+        rec = {**base, "to": to}
+        store_message(rec)
+        target_ws = connections.get(to)
+        if target_ws is not None and to != me:
+            await send_json(target_ws, {"type": "message", **rec})
+        await send_json(ws, {"type": "message", **rec, "tempId": msg.get("tempId")})
         return
 
     if kind == "history":
@@ -1576,8 +1765,77 @@ async def handle_chat(ws, me, msg):
 
         to = resolve_user(msg.get("to"))
         target_ws = connections.get(to) if to else None
-        if target_ws is not None and to != me:
+        if target_ws is not None and to != me and not blocked_between(me, to):
             await send_json(target_ws, {"type": "typing", "from": me})
+
+
+async def handle_chat_archive(ws, me, msg):
+    """Добавляет чат в архив пользователя или убирает из него."""
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    key = str(msg.get("key") or "")
+    valid = False
+    if key.startswith("u:"):
+        name = key[2:]
+        valid = name == me or resolve_user(name) is not None
+    elif key.startswith("g:"):
+        valid = resolve_group(key[2:]) is not None
+    if not valid:
+        return
+    archived = archived_list(entry)
+    want = bool(msg.get("archived"))
+    changed = False
+    if want and key not in archived:
+        archived.append(key)
+        changed = True
+    if not want and key in archived:
+        while key in archived:
+            archived.remove(key)
+        changed = True
+    if changed:
+        save_db()
+    await send_json(ws, {"type": "archived_updated", "archived": list(archived)})
+
+
+async def handle_block(ws, me, msg, block):
+    """Блокирует или разблокирует пользователя."""
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    target = find_user_by_username(msg.get("username"))
+    if target is None or target is entry:
+        await send_json(ws, {"type": "block_error", "error": "not_found"})
+        return
+    tun = target.get("username", "")
+    mine = entry.get("username", "")
+    lst = blocked_list(entry)
+    changed = False
+    if block:
+        if tun and tun not in lst:
+            lst.append(tun)
+            changed = True
+        for bucket, val in (
+            (entry.get("friendRequests") or [], tun),
+            (entry.get("friendOut") or [], tun),
+            (target.get("friendRequests") or [], mine),
+            (target.get("friendOut") or [], mine),
+        ):
+            while val in bucket:
+                bucket.remove(val)
+                changed = True
+    else:
+        while tun in lst:
+            lst.remove(tun)
+            changed = True
+    if changed:
+        save_db()
+    await send_json(ws, {"type": "blocked_updated", "blocked": blocked_names(entry)})
+    if changed:
+        await send_json(ws, friend_requests_payload(entry))
+        target_ws = connections.get(target["name"])
+        if target_ws is not None:
+            await send_json(target_ws, friend_requests_payload(target))
 
 
 # ------------------------------------------------------------------------ Группы
@@ -1823,6 +2081,9 @@ async def handle_call(ws, me, msg):
 
     if kind == "call-offer":
         if not msg.get("groupId"):
+            if blocked_between(me, to):
+                await send_json(ws, {"type": "call-failed", "to": to, "callId": call_id, "reason": "blocked"})
+                return
             if target_ws is None:
                 await send_json(ws, {"type": "call-failed", "to": to, "callId": call_id, "reason": "offline"})
                 return
@@ -1874,6 +2135,12 @@ def rename_user(entry, new_name):
                 m["from"] = new_name
             if m.get("to") == old_name:
                 m["to"] = new_name
+    old_arch = "u:" + old_name
+    new_arch = "u:" + new_name
+    for other in db["users"].values():
+        arch = other.get("archived")
+        if isinstance(arch, list) and old_arch in arch:
+            other["archived"] = [new_arch if k == old_arch else k for k in arch]
     for call in active_calls.values():
         if call.get("caller") == old_name:
             call["caller"] = new_name
@@ -1978,6 +2245,9 @@ async def handle_friend_add(ws, me, msg):
     b = target.get("username", "")
     if not a or not b:
         await send_json(ws, {"type": "friend_error", "error": "not_found"})
+        return
+    if blocked_between(entry["name"], target["name"]):
+        await send_json(ws, {"type": "friend_error", "error": "blocked"})
         return
     fa = entry.setdefault("friends", [])
     fb = target.setdefault("friends", [])
@@ -2572,8 +2842,12 @@ async def handle_message(ws, me, msg):
     if isinstance(kind, str) and kind.startswith("admin-"):
         await handle_admin(ws, me, msg)
         return
-    if kind in ("message", "history", "typing", "read", "message-edit", "message-delete"):
+    if kind in ("message", "history", "typing", "read", "message-edit", "message-delete", "message-pin", "message-unpin", "forward"):
         await handle_chat(ws, me, msg)
+    elif kind == "chat-archive":
+        await handle_chat_archive(ws, me, msg)
+    elif kind in ("block", "unblock"):
+        await handle_block(ws, me, msg, kind == "block")
     elif kind in ("group-create", "group-add", "group-leave"):
         await handle_group(ws, me, msg)
     elif kind == "profile-update":

@@ -247,7 +247,7 @@ def main():
         log("личный чат работает")
 
         # --- редактирование и удаление своих сообщений ---
-        a.page.locator(".msg.out").first.click()
+        a.page.locator(".msg.out").first.click(button="right")
         expect(a.page.locator("#msg-menu")).to_be_visible()
         a.page.locator("#msg-menu button", has_text="Редактировать").click()
         expect(a.page.locator("#edit-bar")).to_be_visible()
@@ -256,7 +256,7 @@ def main():
         expect(a.page.locator(".msg.out .msg-text")).to_have_text("Привет, Борис! (изменено)", timeout=5000)
         expect(b.page.locator(".msg.in .msg-text")).to_have_text("Привет, Борис! (изменено)", timeout=5000)
         expect(b.page.locator(".msg.in .msg-meta")).to_contain_text("изменено", timeout=5000)
-        a.page.locator(".msg.out .msg-text").first.click()
+        a.page.locator(".msg.out .msg-text").first.click(button="right")
         expect(a.page.locator("#msg-menu")).to_be_visible()
         a.page.locator("#msg-menu button", has_text="Удалить").click()
         expect(a.page.locator(".msg.out")).to_have_count(0, timeout=5000)
