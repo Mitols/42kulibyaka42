@@ -2981,187 +2981,19 @@ body.wheel-shake .modal-card {
   pointer-events: none;
   white-space: nowrap;
 }
-/* --- прожекторы для джекпота 777 --- */
-.slot-spotlights {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 0;
-  z-index: 1;
-  pointer-events: none;
-  overflow: visible;
+/* --- переливающийся разноцветный фон для джекпота 777 --- */
+.slot-fx.jackpot.rainbow-glow {
+  background: radial-gradient(60% 80% at 15% 20%, rgba(255, 50, 50, 0.8), transparent 70%),
+              radial-gradient(60% 80% at 85% 20%, rgba(50, 120, 255, 0.8), transparent 70%),
+              radial-gradient(70% 80% at 50% 90%, rgba(255, 200, 40, 0.72), transparent 70%),
+              #05060a;
+  background-size: 180% 180%;
+  animation: slotRainbowBg 7s linear infinite;
 }
-.slot-spotlights[hidden] { display: none; }
-.slot-truss {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 34px;
-  background:
-    linear-gradient(180deg, #121418 0%, #2a2d34 22%, #15171b 44%, #32363e 62%, #121418 84%, #2a2d34 100%);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.12);
-  overflow: hidden;
-}
-.slot-truss::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    repeating-linear-gradient(60deg, transparent 0 14px, rgba(0, 0, 0, 0.55) 14px 17px, transparent 17px 30px),
-    repeating-linear-gradient(-60deg, transparent 0 14px, rgba(0, 0, 0, 0.55) 14px 17px, transparent 17px 30px);
-  opacity: 0.9;
-}
-.slot-truss::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 100%;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.5), transparent 8%, transparent 92%, rgba(0, 0, 0, 0.5));
-  pointer-events: none;
-}
-.slot-spotlights-row {
-  position: absolute;
-  top: 30px;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: space-around;
-  align-items: flex-start;
-  padding: 0 3vw;
-  box-sizing: border-box;
-}
-.slot-spot {
-  position: relative;
-  width: 64px;
-  height: 64px;
-  flex: 0 0 auto;
-  transform-origin: 50% 12%;
-  color: hsl(0 100% 62%);
-  animation: spotSweep var(--sweep-dur, 3s) ease-in-out var(--sweep-delay, 0s) infinite alternate,
-             spotHue var(--hue-dur, 2.4s) linear var(--hue-delay, 0s) infinite;
-}
-.slot-spot-head {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, currentColor 0 26%, #0b0c0f 27% 41%, #2a2d34 42% 62%, #111318 63% 100%);
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.08), 0 3px 6px rgba(0, 0, 0, 0.45);
-}
-.slot-spot-head::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: -8px;
-  width: 26px;
-  height: 12px;
-  transform: translateX(-50%);
-  border-radius: 4px 4px 0 0;
-  background: linear-gradient(180deg, #2b2e35, #16181c);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-.slot-spot-lens {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 104%;
-  height: 104%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, #fff 0%, currentColor 24%, rgba(255, 255, 255, 0.45) 46%, transparent 72%);
-  filter: blur(0.6px);
-  animation: spotBlink var(--blink-dur, 0.7s) ease-in-out var(--blink-delay, 0s) infinite;
-  box-shadow: 0 0 14px 4px currentColor, 0 0 34px 10px currentColor;
-  z-index: 2;
-}
-.slot-spot-beam {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 110px;
-  height: 100vh;
-  transform-origin: 50% 0;
-  transform: translate(-50%, 0) rotate(0deg);
-  pointer-events: none;
-}
-.slot-spot-beam::before,
-.slot-spot-beam::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(180deg, currentColor 0%, rgba(255, 255, 255, 0.28) 12%, rgba(255, 255, 255, 0.1) 42%, transparent 82%),
-    linear-gradient(180deg, currentColor 0%, rgba(255, 255, 255, 0.28) 12%, rgba(255, 255, 255, 0.1) 42%, transparent 82%);
-  background-size: 100% 100%, 100% 100%;
-  clip-path: polygon(46% 0%, 54% 0%, 100% 100%, 0% 100%);
-}
-.slot-spot-beam::before {
-  filter: blur(2.4px);
-  opacity: 0.55;
-  animation: spotBlink var(--blink-dur, 0.7s) ease-in-out var(--blink-delay, 0s) infinite;
-}
-.slot-spot-beam::after {
-  filter: blur(16px);
-  opacity: 0.34;
-  transform: scaleX(1.9);
-  mix-blend-mode: screen;
-}
-.slot-spot-lens::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 200%;
-  height: 200%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(circle, currentColor 0%, transparent 66%);
-  opacity: 0.55;
-  filter: blur(5px);
-  animation: spotBlink var(--blink-dur, 0.7s) ease-in-out var(--blink-delay, 0s) infinite;
-}
-.slot-spot-ember {
-  position: fixed;
-  z-index: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  pointer-events: none;
-  box-shadow: 0 0 10px 2px currentColor, 0 0 22px 4px currentColor;
-  filter: brightness(1.35) saturate(1.2);
-  animation-name: spotEmber;
-  animation-timing-function: cubic-bezier(0.3, 0, 0.8, 1);
-  animation-fill-mode: forwards;
-}
-@keyframes spotEmber {
-  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.5); }
-  12% { opacity: 1; }
-  70% { opacity: 0.85; }
-  100% { opacity: 0; transform: translate3d(var(--dx, 0px), var(--fall, 70vh), 0) scale(1.15); }
-}
-@keyframes spotSweep {
-  0% { transform: rotate(var(--sweep-from, -28deg)); }
-  100% { transform: rotate(var(--sweep-to, 22deg)); }
-}
-@keyframes spotHue {
-  0% { color: hsl(0 100% 62%); }
-  17% { color: hsl(60 100% 62%); }
-  33% { color: hsl(120 100% 60%); }
-  50% { color: hsl(180 100% 62%); }
-  67% { color: hsl(240 100% 68%); }
-  83% { color: hsl(300 100% 64%); }
-  100% { color: hsl(360 100% 62%); }
-}
-@keyframes spotBlink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-@media (max-width: 640px) {
-  .slot-spot { width: 46px; height: 46px; }
-  .slot-spot-beam { width: 70px; }
+@keyframes slotRainbowBg {
+  0% { background-position: 0% 50%; filter: hue-rotate(0deg); }
+  50% { background-position: 100% 50%; filter: hue-rotate(180deg); }
+  100% { background-position: 0% 50%; filter: hue-rotate(360deg); }
 }
 @keyframes slotFall {
   0% { transform: translate3d(0, -12vh, 0) rotate(0deg); opacity: 0.95; }
