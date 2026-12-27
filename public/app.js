@@ -242,6 +242,8 @@
     slotResult: $('slot-result'),
     slotFx: $('slot-fx'),
     slotFxFall: $('slot-fx-fall'),
+    slotSpotlights: $('slot-spotlights'),
+    slotSpotlightsRow: $('slot-spotlights-row'),
     slotFxVideo: $('slot-fx-video'),
     slotBellStage: $('slot-bell-stage'),
     slotBellPivot: $('slot-bell-pivot'),
@@ -8436,6 +8438,69 @@
   let slotFxAudios = [];
   let slotBellRaf = null;
 
+  function stopSlotSpotlights() {
+    if (slotEmberTimer) { clearInterval(slotEmberTimer); slotEmberTimer = null; }
+    if (els.slotSpotlightsRow) els.slotSpotlightsRow.textContent = '';
+    if (els.slotSpotlights) els.slotSpotlights.hidden = true;
+    document.querySelectorAll('.slot-spot-ember').forEach((e) => { try { e.remove(); } catch (err) { /* ok */ } });
+  }
+
+  let slotEmberTimer = null;
+
+  function slotSpawnEmber() {
+    const count = document.querySelectorAll('.slot-spot-ember').length;
+    if (count > 18) return;
+    const spots = els.slotSpotlightsRow ? [...els.slotSpotlightsRow.children] : [];
+    if (!spots.length) return;
+    const spot = spots[Math.floor(Math.random() * spots.length)];
+    const r = spot.getBoundingClientRect();
+    if (!r.width) return;
+    const dot = document.createElement('span');
+    dot.className = 'slot-spot-ember';
+    dot.style.left = Math.round(r.left + r.width / 2 + (Math.random() - 0.5) * r.width * 0.5) + 'px';
+    dot.style.top = Math.round(r.top + r.height * 0.42) + 'px';
+    dot.style.color = getComputedStyle(spot).color;
+    dot.style.background = 'currentColor';
+    dot.style.setProperty('--dx', Math.round((Math.random() - 0.5) * 260) + 'px');
+    dot.style.setProperty('--fall', Math.round(58 + Math.random() * 40) + 'vh');
+    dot.style.animationDuration = (1.5 + Math.random() * 1.3).toFixed(2) + 's';
+    dot.addEventListener('animationend', () => { try { dot.remove(); } catch (err) { /* ok */ } });
+    els.slotFx.appendChild(dot);
+  }
+
+  function startSlotSpotlights() {
+    if (!els.slotSpotlights || !els.slotSpotlightsRow) return;
+    stopSlotSpotlights();
+    const count = window.innerWidth < 640 ? 5 : 7;
+    for (let i = 0; i < count; i += 1) {
+      const spot = document.createElement('div');
+      spot.className = 'slot-spot';
+      spot.style.setProperty('--hue-delay', (-Math.random() * 4).toFixed(2) + 's');
+      spot.style.setProperty('--hue-dur', (1.8 + Math.random() * 1.8).toFixed(2) + 's');
+      spot.style.setProperty('--sweep-dur', (2.2 + Math.random() * 2.2).toFixed(2) + 's');
+      spot.style.setProperty('--sweep-delay', (-Math.random() * 2).toFixed(2) + 's');
+      spot.style.setProperty('--sweep-from', Math.round(-44 + Math.random() * 26) + 'deg');
+      spot.style.setProperty('--sweep-to', Math.round(14 + Math.random() * 32) + 'deg');
+      spot.style.setProperty('--blink-dur', (0.45 + Math.random() * 0.55).toFixed(2) + 's');
+      spot.style.setProperty('--blink-delay', (-Math.random() * 1).toFixed(2) + 's');
+      const beam = document.createElement('div');
+      beam.className = 'slot-spot-beam';
+      const head = document.createElement('div');
+      head.className = 'slot-spot-head';
+      const lens = document.createElement('span');
+      lens.className = 'slot-spot-lens';
+      head.appendChild(lens);
+      spot.append(beam, head);
+      els.slotSpotlightsRow.appendChild(spot);
+    }
+    els.slotSpotlights.hidden = false;
+    if (slotEmberTimer) clearInterval(slotEmberTimer);
+    slotEmberTimer = setInterval(() => {
+      if (!slotFxActive || !els.slotSpotlights || els.slotSpotlights.hidden) return;
+      for (let i = 0; i < 3; i += 1) slotSpawnEmber();
+    }, 110);
+  }
+
   function slotFxAudio(src, opts) {
     try {
       const o = opts || {};
@@ -8631,6 +8696,7 @@
     slotStopFalling();
     stopSlotBellFx();
     stopSlotGemRain();
+    stopSlotSpotlights();
     stopSlotFxAudios();
     document.body.classList.remove('slot-shake');
     if (els.slotBellStage) {
@@ -8677,6 +8743,7 @@
       v.appendChild(src);
       document.body.classList.add('slot-shake');
       startSlotFalling();
+      startSlotSpotlights();
     } else if (kind === 'diamond') {
       const s1 = document.createElement('source');
       s1.src = SLOT_DIAMOND_VIDEO.webm;
