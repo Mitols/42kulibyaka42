@@ -3382,3 +3382,215 @@ body[data-theme="dark"] .msg-ticks.read { color: #7fd4ff; }
   #profile-modal.overlay { padding: 0; }
   #profile-modal .profile-card { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; border: none; }
 }
+
+/* ==================== Больше тем, акцентов и свои обои ==================== */
+
+/* --- тема «Полночь» (AMOLED, почти чёрная) --- */
+body[data-theme="midnight"] #app,
+body[data-theme="midnight"] .settings-window,
+body[data-theme="midnight"] .profile-card,
+body[data-theme="midnight"] .modal-card {
+  --tg-sidebar: rgba(8, 8, 10, 0.94);
+  --tg-chat: rgba(0, 0, 0, 0.55);
+  --tg-header: rgba(8, 8, 10, 0.92);
+  --tg-in: #16181d;
+  --tg-in-text: #f2f3f5;
+  --tg-out: #294a66;
+  --tg-out-text: #ffffff;
+  --tg-text: #f5f6f7;
+  --tg-text-2: #8e9299;
+  --tg-line: rgba(255, 255, 255, 0.07);
+  --tg-hover: rgba(255, 255, 255, 0.05);
+  --tg-active: rgba(100, 181, 239, 0.16);
+  --tg-composer: rgba(8, 8, 10, 0.94);
+  --tg-input: #15171c;
+  --tg-modal: #0d0e11;
+  --tg-card: #16181d;
+}
+
+/* --- тема «Океан» (тёмно-сине-бирюзовая) --- */
+body[data-theme="ocean"] #app,
+body[data-theme="ocean"] .settings-window,
+body[data-theme="ocean"] .profile-card,
+body[data-theme="ocean"] .modal-card {
+  --tg-sidebar: rgba(9, 32, 48, 0.88);
+  --tg-chat: rgba(5, 26, 40, 0.45);
+  --tg-header: rgba(9, 32, 48, 0.85);
+  --tg-in: #0f3347;
+  --tg-in-text: #e6f7ff;
+  --tg-out: #1d6f8f;
+  --tg-out-text: #ffffff;
+  --tg-text: #eaf6fb;
+  --tg-text-2: #86a9b8;
+  --tg-line: rgba(160, 220, 255, 0.1);
+  --tg-hover: rgba(160, 220, 255, 0.07);
+  --tg-active: rgba(64, 196, 255, 0.18);
+  --tg-composer: rgba(9, 32, 48, 0.88);
+  --tg-input: #0f2c3d;
+  --tg-modal: #0b2534;
+  --tg-card: #0f2c3d;
+}
+
+/* --- тема «Лес» (тёмно-зелёная) --- */
+body[data-theme="forest"] #app,
+body[data-theme="forest"] .settings-window,
+body[data-theme="forest"] .profile-card,
+body[data-theme="forest"] .modal-card {
+  --tg-sidebar: rgba(16, 33, 24, 0.9);
+  --tg-chat: rgba(9, 24, 16, 0.45);
+  --tg-header: rgba(16, 33, 24, 0.86);
+  --tg-in: #1a3426;
+  --tg-in-text: #eaf6ee;
+  --tg-out: #2e6b47;
+  --tg-out-text: #ffffff;
+  --tg-text: #eaf6ee;
+  --tg-text-2: #8fae99;
+  --tg-line: rgba(180, 255, 210, 0.09);
+  --tg-hover: rgba(180, 255, 210, 0.06);
+  --tg-active: rgba(110, 231, 160, 0.16);
+  --tg-composer: rgba(16, 33, 24, 0.9);
+  --tg-input: #14291d;
+  --tg-modal: #10221a;
+  --tg-card: #15291e;
+}
+
+/* --- тема «Закат» (тёмно-фиолетово-розовая) --- */
+body[data-theme="sunset"] #app,
+body[data-theme="sunset"] .settings-window,
+body[data-theme="sunset"] .profile-card,
+body[data-theme="sunset"] .modal-card {
+  --tg-sidebar: rgba(40, 20, 44, 0.9);
+  --tg-chat: rgba(30, 12, 34, 0.45);
+  --tg-header: rgba(40, 20, 44, 0.86);
+  --tg-in: #3a2140;
+  --tg-in-text: #fdeaf5;
+  --tg-out: linear-gradient(135deg, #ff7a59, #d94f8a);
+  --tg-out-text: #ffffff;
+  --tg-text: #fdeef6;
+  --tg-text-2: #c09ab8;
+  --tg-line: rgba(255, 200, 230, 0.1);
+  --tg-hover: rgba(255, 200, 230, 0.07);
+  --tg-active: rgba(255, 140, 170, 0.2);
+  --tg-composer: rgba(40, 20, 44, 0.9);
+  --tg-input: #33193b;
+  --tg-modal: #281430;
+  --tg-card: #331a3b;
+}
+
+/* --- тема «Сакура» (светлая розовая) --- */
+body[data-theme="sakura"] #app,
+body[data-theme="sakura"] .settings-window,
+body[data-theme="sakura"] .profile-card,
+body[data-theme="sakura"] .modal-card {
+  --tg-sidebar: rgba(255, 246, 250, 0.93);
+  --tg-chat: rgba(250, 232, 240, 0.5);
+  --tg-header: rgba(255, 246, 250, 0.95);
+  --tg-in: #ffffff;
+  --tg-in-text: #3d1f2e;
+  --tg-out: #ffd6e7;
+  --tg-out-text: #3d1f2e;
+  --tg-text: #3d1f2e;
+  --tg-text-2: #9a7486;
+  --tg-line: rgba(120, 40, 80, 0.1);
+  --tg-hover: rgba(120, 40, 80, 0.06);
+  --tg-active: rgba(236, 72, 153, 0.14);
+  --tg-composer: rgba(255, 246, 250, 0.95);
+  --tg-input: #fbeef4;
+  --tg-modal: #fff7fb;
+  --tg-card: #fceef5;
+}
+
+/* --- тема «Сепия» (тёплая светло-бежевая) --- */
+body[data-theme="sepia"] #app,
+body[data-theme="sepia"] .settings-window,
+body[data-theme="sepia"] .profile-card,
+body[data-theme="sepia"] .modal-card {
+  --tg-sidebar: rgba(248, 240, 226, 0.93);
+  --tg-chat: rgba(236, 222, 196, 0.5);
+  --tg-header: rgba(248, 240, 226, 0.95);
+  --tg-in: #fffdf6;
+  --tg-in-text: #3a2e1e;
+  --tg-out: #f3dfb8;
+  --tg-out-text: #3a2e1e;
+  --tg-text: #3a2e1e;
+  --tg-text-2: #8c7a5e;
+  --tg-line: rgba(90, 60, 20, 0.12);
+  --tg-hover: rgba(90, 60, 20, 0.07);
+  --tg-active: rgba(214, 150, 40, 0.16);
+  --tg-composer: rgba(248, 240, 226, 0.95);
+  --tg-input: #f1e6cf;
+  --tg-modal: #fbf3e2;
+  --tg-card: #f3e9d3;
+}
+
+body[data-theme="sakura"] .bg-shade {
+  background: linear-gradient(180deg, rgba(255, 240, 247, 0.55), rgba(246, 224, 236, 0.66));
+}
+body[data-theme="sepia"] .bg-shade {
+  background: linear-gradient(180deg, rgba(248, 240, 226, 0.55), rgba(233, 219, 193, 0.66));
+}
+body[data-theme="sakura"] .msg.out .msg-meta { color: #a33a6b; }
+body[data-theme="sepia"] .msg.out .msg-meta { color: #8a6420; }
+body[data-theme="sakura"] .msg-ticks.read,
+body[data-theme="sepia"] .msg-ticks.read { color: #1e88e5; }
+body[data-theme="sakura"] .msg-file,
+body[data-theme="sepia"] .msg-file,
+body[data-theme="sakura"] .voice-msg,
+body[data-theme="sepia"] .voice-msg { background: rgba(0, 0, 0, 0.06); }
+
+/* --- миниатюры новых тем --- */
+.tp-midnight { background: #000000; }
+.tp-midnight::before { left: 6px; top: 8px; width: 22px; height: 12px; background: #16181d; border: 1px solid #2a2d33; box-sizing: border-box; }
+.tp-midnight::after { right: 6px; bottom: 8px; width: 30px; height: 12px; background: #294a66; }
+.tp-ocean { background: #071c2a; }
+.tp-ocean::before { left: 6px; top: 8px; width: 22px; height: 12px; background: #0f3347; }
+.tp-ocean::after { right: 6px; bottom: 8px; width: 30px; height: 12px; background: #1d6f8f; }
+.tp-forest { background: #0c1d14; }
+.tp-forest::before { left: 6px; top: 8px; width: 22px; height: 12px; background: #1a3426; }
+.tp-forest::after { right: 6px; bottom: 8px; width: 30px; height: 12px; background: #2e6b47; }
+.tp-sunset { background: #241028; }
+.tp-sunset::before { left: 6px; top: 8px; width: 22px; height: 12px; background: #3a2140; }
+.tp-sunset::after { right: 6px; bottom: 8px; width: 30px; height: 12px; background: linear-gradient(135deg, #ff7a59, #d94f8a); }
+.tp-sakura { background: #f7e6ee; }
+.tp-sakura::before { left: 6px; top: 8px; width: 22px; height: 12px; background: #ffffff; border: 1px solid #f0cddd; box-sizing: border-box; }
+.tp-sakura::after { right: 6px; bottom: 8px; width: 30px; height: 12px; background: #ffd6e7; border: 1px solid #f3b7d0; box-sizing: border-box; }
+.tp-sepia { background: #e9dcc3; }
+.tp-sepia::before { left: 6px; top: 8px; width: 22px; height: 12px; background: #fffdf6; border: 1px solid #d9c9a8; box-sizing: border-box; }
+.tp-sepia::after { right: 6px; bottom: 8px; width: 30px; height: 12px; background: #f3dfb8; border: 1px solid #dcc492; box-sizing: border-box; }
+
+/* --- обои на фон --- */
+.bg-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: #070d18;
+}
+body.has-wallpaper .bg-shade {
+  background: linear-gradient(180deg, rgba(5, 10, 20, 0.22), rgba(5, 10, 20, 0.38));
+}
+body.has-wallpaper[data-theme="light"] .bg-shade,
+body.has-wallpaper[data-theme="sakura"] .bg-shade {
+  background: linear-gradient(180deg, rgba(240, 246, 250, 0.25), rgba(220, 232, 242, 0.38));
+}
+body.has-wallpaper[data-theme="sepia"] .bg-shade {
+  background: linear-gradient(180deg, rgba(248, 240, 226, 0.25), rgba(226, 212, 186, 0.38));
+}
+
+.wallpaper-box { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
+.wallpaper-preview {
+  width: 132px;
+  height: 88px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  border: 1px solid var(--tg-line);
+  background: linear-gradient(135deg, #1b2740, #33406a);
+  background-size: cover;
+  background-position: center;
+}
+.wallpaper-preview.has-img { border-color: var(--accent); box-shadow: 0 0 0 2px var(--tg-active); }
+.wallpaper-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 200px; }
+.wallpaper-actions .field-note { margin: 0; }

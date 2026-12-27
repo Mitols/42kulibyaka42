@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="кулебяка">
-  <link rel="stylesheet" href="style.css?v=20261227c">
+  <link rel="stylesheet" href="style.css?v=20261227d">
 </head>
 <body>
   <video id="bg-video-auth" class="bg-video" autoplay muted loop playsinline preload="auto" poster="media/background-poster.jpg" aria-hidden="true" tabindex="-1">
@@ -21,6 +21,7 @@
   <video id="bg-video-app" class="bg-video" muted loop playsinline preload="metadata" poster="media/space-poster.jpg" aria-hidden="true" tabindex="-1" hidden>
     <source src="media/space.mp4" type="video/mp4">
   </video>
+  <div id="bg-wallpaper" class="bg-wallpaper" aria-hidden="true" hidden></div>
   <div class="bg-shade" aria-hidden="true"></div>
 
   <div id="toast" class="toast" hidden></div>
@@ -481,16 +482,32 @@
             <button type="button" class="theme-card" data-theme="dark"><span class="theme-preview tp-dark"></span><span>Тёмная</span></button>
             <button type="button" class="theme-card" data-theme="light"><span class="theme-preview tp-light"></span><span>Светлая</span></button>
             <button type="button" class="theme-card" data-theme="glass"><span class="theme-preview tp-glass"></span><span>Стекло</span></button>
+            <button type="button" class="theme-card" data-theme="midnight"><span class="theme-preview tp-midnight"></span><span>Полночь</span></button>
+            <button type="button" class="theme-card" data-theme="ocean"><span class="theme-preview tp-ocean"></span><span>Океан</span></button>
+            <button type="button" class="theme-card" data-theme="forest"><span class="theme-preview tp-forest"></span><span>Лес</span></button>
+            <button type="button" class="theme-card" data-theme="sunset"><span class="theme-preview tp-sunset"></span><span>Закат</span></button>
+            <button type="button" class="theme-card" data-theme="sakura"><span class="theme-preview tp-sakura"></span><span>Сакура</span></button>
+            <button type="button" class="theme-card" data-theme="sepia"><span class="theme-preview tp-sepia"></span><span>Сепия</span></button>
           </div>
           <div class="settings-label">Цвет акцента</div>
           <div class="accent-row" id="accent-row"></div>
+          <div class="settings-label">Обои на фон</div>
+          <div class="wallpaper-box">
+            <div class="wallpaper-preview" id="wallpaper-preview" aria-hidden="true"></div>
+            <div class="wallpaper-actions">
+              <button type="button" id="wallpaper-choose" class="btn primary">Выбрать обои</button>
+              <button type="button" id="wallpaper-remove" class="btn" hidden>Убрать обои</button>
+              <input type="file" id="wallpaper-input" accept="image/*" hidden>
+              <div class="field-note">Своя картинка на фон вместо космического видео. Хранится в этом браузере.</div>
+            </div>
+          </div>
           <div class="settings-label">Размер текста сообщений</div>
           <div class="segmented" id="font-size-grid">
             <button type="button" data-fontsize="s">Мелкий</button>
             <button type="button" data-fontsize="m">Обычный</button>
             <button type="button" data-fontsize="l">Крупный</button>
           </div>
-          <div class="field-note">Тема, цвет и размер текста сохраняются в этом браузере.</div>
+          <div class="field-note">Тема, цвет акцента, обои и размер текста сохраняются в этом браузере.</div>
         </div>
         <div class="settings-pane" data-pane="notifications" hidden>
           <h2 class="pane-title">Уведомления</h2>
@@ -805,6 +822,6 @@
   </div>
 
   <script src="chess.js"></script>
-  <script src="app.js?v=20261227c"></script>
+  <script src="app.js?v=20261227d"></script>
 </body>
 </html>

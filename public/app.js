@@ -154,6 +154,11 @@
     themeGrid: $('theme-grid'),
     accentRow: $('accent-row'),
     fontSizeGrid: $('font-size-grid'),
+    bgWallpaper: $('bg-wallpaper'),
+    wallpaperPreview: $('wallpaper-preview'),
+    wallpaperChoose: $('wallpaper-choose'),
+    wallpaperRemove: $('wallpaper-remove'),
+    wallpaperInput: $('wallpaper-input'),
     setSound: $('set-sound'),
     setBadgeTitle: $('set-badge-title'),
     setRing: $('set-ring'),
@@ -271,6 +276,7 @@
   const LS_UNREAD = 'volna_unread_';
   const LS_THEME = 'kulebaka_theme';
   const LS_ACCENT = 'kulebaka_accent';
+  const LS_WALLPAPER = 'kulebaka_wallpaper';
   const LS_FONT = 'kulebaka_font';
   const LS_SOUND = 'kulebaka_sound';
   const LS_BADGE = 'kulebaka_badge_title';
@@ -319,6 +325,7 @@
     wheelSpinTimer: null,
     theme: 'dark',
     accent: 'blue',
+    wallpaper: null,
     fontSize: 'm',
     soundOn: true,
     badgeTitle: true,
@@ -917,10 +924,12 @@
 
   function setBgMode(mode) {
     bgMode = mode === 'app' ? 'app' : 'auth';
+    const wall = bgMode === 'app' && !!state.wallpaper;
+    if (els.bgWallpaper) els.bgWallpaper.hidden = !wall;
     Object.keys(bgVideos).forEach((key) => {
       const video = bgVideos[key];
       if (!video) return;
-      const active = key === bgMode;
+      const active = key === bgMode && !(key === 'app' && wall);
       video.hidden = !active;
       if (active) playBgVideo(video);
       else video.pause();
@@ -5276,7 +5285,17 @@
     { id: 'orange', name: 'Оранжевый', a: '#e8862e', b: '#f5a623' },
     { id: 'pink', name: 'Розовый', a: '#d6538a', b: '#f472b6' },
     { id: 'red', name: 'Красный', a: '#d64545', b: '#f2595e' },
+    { id: 'cyan', name: 'Голубой', a: '#0e9fb5', b: '#22d3ee' },
+    { id: 'teal', name: 'Морская волна', a: '#0f9d8f', b: '#2dd4bf' },
+    { id: 'indigo', name: 'Индиго', a: '#4f46e5', b: '#7c6cff' },
+    { id: 'magenta', name: 'Маджента', a: '#c026d3', b: '#e879f9' },
+    { id: 'coral', name: 'Коралловый', a: '#ef5350', b: '#ff8a65' },
+    { id: 'gold', name: 'Золотой', a: '#c98a12', b: '#f5b82e' },
+    { id: 'lime', name: 'Лаймовый', a: '#5c9a1e', b: '#9ccc3f' },
+    { id: 'graphite', name: 'Графит', a: '#475569', b: '#7a8ba3' },
   ];
+
+  const THEME_IDS = ['dark', 'light', 'glass', 'midnight', 'ocean', 'forest', 'sunset', 'sakura', 'sepia'];
 
   function syncThemeControls() {
     if (els.themeGrid) {
@@ -5296,7 +5315,7 @@
   }
 
   function applyTheme(theme, accentId) {
-    const t = ['dark', 'light', 'glass'].includes(theme) ? theme : 'dark';
+    const t = THEME_IDS.includes(theme) ? theme : 'dark';
     const acc = ACCENTS.find((x) => x.id === accentId) || ACCENTS[0];
     state.theme = t;
     state.accent = acc.id;
@@ -5331,6 +5350,114 @@
       b.addEventListener('click', () => applyTheme(b.dataset.theme, state.accent));
     });
   }
+
+  // ------------------------------------------------------------------ Обои на фон
+
+  const WALLPAPER_MAX_CHARS = 3000000;
+
+  function syncWallpaperUi() {
+    const on = !!state.wallpaper;
+    document.body.classList.toggle('has-wallpaper', on);
+    if (els.bgWallpaper) els.bgWallpaper.style.backgroundImage = on ? `url("${state.wallpaper}")` : '';
+    if (els.wallpaperPreview) {
+      els.wallpaperPreview.classList.toggle('has-img', on);
+      els.wallpaperPreview.style.backgroundImage = on ? `url("${state.wallpaper}")` : '';
+    }
+    if (els.wallpaperRemove) els.wallpaperRemove.hidden = !on;
+    if (els.wallpaperChoose) els.wallpaperChoose.textContent = on ? 'Сменить обои' : 'Выбрать обои';
+  }
+
+  function applyWallpaper(url) {
+    state.wallpaper = url || null;
+    syncWallpaperUi();
+    setBgMode(bgMode);
+  }
+
+  function saveWallpaper(url) {
+    try {
+      if (url) localStorage.setItem(LS_WALLPAPER, url);
+      else localStorage.removeItem(LS_WALLPAPER);
+    } catch (e) {
+      return false;
+    }
+    return true;
+  }
+
+  function clearWallpaper() {
+    if (!state.wallpaper) return;
+    saveWallpaper('');
+    applyWallpaper('');
+    showToast('Обои убраны');
+  }
+
+  function commitWallpaper(url) {
+    if (!saveWallpaper(url)) {
+      showToast('Не удалось сохранить обои — выберите картинку поменьше');
+      return;
+    }
+    applyWallpaper(url);
+    showToast('Обои установлены');
+  }
+
+  function handleWallpaperFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { showToast('Выберите картинку'); return; }
+    if (file.size > 25 * 1024 * 1024) { showToast('Файл слишком большой (до 25 МБ)'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || '');
+      if (!raw.startsWith('data:image/')) { showToast('Не удалось прочитать картинку'); return; }
+      if (file.type === 'image/gif') {
+        if (raw.length <= WALLPAPER_MAX_CHARS) commitWallpaper(raw);
+        else showToast('Гифка слишком большая для обоев');
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const attempts = [
+            { side: 1920, q: 0.82 },
+            { side: 1600, q: 0.74 },
+            { side: 1280, q: 0.66 },
+            { side: 1024, q: 0.58 },
+            { side: 800, q: 0.5 },
+          ];
+          const w0 = img.naturalWidth || img.width;
+          const h0 = img.naturalHeight || img.height;
+          if (!w0 || !h0) { showToast('Не удалось обработать картинку'); return; }
+          let best = '';
+          for (const at of attempts) {
+            const k = Math.min(1, at.side / Math.max(w0, h0));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(w0 * k));
+            canvas.height = Math.max(1, Math.round(h0 * k));
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            best = canvas.toDataURL('image/jpeg', at.q);
+            if (best.length <= WALLPAPER_MAX_CHARS) break;
+          }
+          commitWallpaper(best);
+        } catch (e) { showToast('Не удалось обработать картинку'); }
+      };
+      img.onerror = () => showToast('Не удалось открыть картинку');
+      img.src = raw;
+    };
+    reader.onerror = () => showToast('Не удалось прочитать файл');
+    reader.readAsDataURL(file);
+  }
+
+  if (els.wallpaperChoose && els.wallpaperInput) {
+    els.wallpaperChoose.addEventListener('click', () => {
+      els.wallpaperInput.value = '';
+      els.wallpaperInput.click();
+    });
+    els.wallpaperInput.addEventListener('change', () => {
+      const f = els.wallpaperInput.files && els.wallpaperInput.files[0];
+      els.wallpaperInput.value = '';
+      if (f) handleWallpaperFile(f);
+    });
+  }
+  if (els.wallpaperRemove) els.wallpaperRemove.addEventListener('click', clearWallpaper);
 
   function applyFontSize(size) {
     const s = ['s', 'm', 'l'].includes(size) ? size : 'm';
@@ -8229,6 +8356,7 @@
     state.ringOn = localStorage.getItem(LS_RING) !== '0';
     applyFontSize(localStorage.getItem(LS_FONT) || 'm');
     applyTheme(localStorage.getItem(LS_THEME) || 'dark', localStorage.getItem(LS_ACCENT) || 'blue');
+    applyWallpaper(localStorage.getItem(LS_WALLPAPER) || '');
   } catch (e) {
     applyTheme('dark', 'blue');
     applyFontSize('m');
