@@ -67,6 +67,8 @@ ACHIEVEMENTS = {
     "wheel_medusa": {"title": "а типа туса джуса?", "desc": "Выбей тусу медузу в колесе"},
     "wheel_cats": {"title": "мяу", "desc": "Выбей котиков в колесе"},
     "casino_777": {"title": "777", "desc": "Выбей 777 в Казинаке"},
+    "casino_diamond": {"title": "лазурит?", "desc": "Выбей алмаз в Казинаке"},
+    "casino_bell": {"title": "услышал господь нас", "desc": "Выбей колокол в Казинаке"},
     "messages_100": {"title": "основа развития человека", "desc": "Напиши 100 сообщений"},
     "first_friend": {"title": "не один на свете", "desc": "Добавь первого друга"},
     "first_group": {"title": "коллектив", "desc": "Создай первую группу"},
@@ -939,6 +941,7 @@ def public_users():
             "avatar": entry.get("avatar", ""),
             "admin": is_admin_entry(entry),
             "achievements": dict(entry.get("achievements") or {}),
+            "badges": badges_list(entry),
         }
         for entry in db["users"].values()
     ]
@@ -1036,6 +1039,26 @@ def award_achievement(entry, aid):
     return True
 
 
+MAX_NAME_BADGES = 5
+
+
+def badges_list(entry):
+    """Достижения, которые пользователь выбрал показывать значками рядом с ником (только полученные)."""
+    if not isinstance(entry, dict):
+        return []
+    ach = entry.get("achievements") if isinstance(entry.get("achievements"), dict) else {}
+    raw = entry.get("badges")
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for aid in raw:
+        if isinstance(aid, str) and aid in ACHIEVEMENTS and aid in ach and aid not in out:
+            out.append(aid)
+        if len(out) >= MAX_NAME_BADGES:
+            break
+    return out
+
+
 async def handle_achievement(ws, me, msg):
     entry = db["users"].get(find_user_key(me))
     aid = str(msg.get("id") or "")
@@ -1045,6 +1068,27 @@ async def handle_achievement(ws, me, msg):
         save_db()
         await send_json(ws, {"type": "achievement_unlocked", "id": aid, "ts": entry["achievements"][aid]})
         await broadcast_presence()
+
+
+async def handle_set_badges(ws, me, msg):
+    """Пользователь выбирает, какие из полученных достижений показывать значками у ника."""
+    entry = db["users"].get(find_user_key(me))
+    if entry is None:
+        return
+    raw = msg.get("ids")
+    if not isinstance(raw, list):
+        raw = []
+    ach = entry.get("achievements") if isinstance(entry.get("achievements"), dict) else {}
+    picked = []
+    for aid in raw:
+        if isinstance(aid, str) and aid in ACHIEVEMENTS and aid in ach and aid not in picked:
+            picked.append(aid)
+        if len(picked) >= MAX_NAME_BADGES:
+            break
+    entry["badges"] = picked
+    save_db()
+    await send_json(ws, {"type": "badges_updated", "badges": list(picked)})
+    await broadcast_presence()
 
 
 async def send_welcome(ws, entry):
@@ -1069,6 +1113,7 @@ async def send_welcome(ws, entry):
             "groups": public_groups(entry["name"]),
             "unread": unread_counts_for(entry["name"]),
             "achievements": dict(entry.get("achievements") or {}),
+            "badges": badges_list(entry),
             "blocked": blocked_names(entry),
             "archived": list(archived_list(entry)),
             "chessGames": chess_games_for(entry["name"]),
@@ -2838,6 +2883,9 @@ async def handle_message(ws, me, msg):
         return
     if kind == "achievement-unlock":
         await handle_achievement(ws, me, msg)
+        return
+    if kind == "set-badges":
+        await handle_set_badges(ws, me, msg)
         return
     if isinstance(kind, str) and kind.startswith("admin-"):
         await handle_admin(ws, me, msg)

@@ -349,6 +349,7 @@
     settingsSection: 'profile',
     isAdmin: false,
     achievements: {},
+    badges: [],
     blocked: new Set(),
     archived: new Set(),
     archiveOpen: false,
@@ -516,6 +517,7 @@
     el.textContent = name == null ? '' : String(name);
     if (suffix) el.appendChild(document.createTextNode(String(suffix)));
     appendAdminCheck(el, name);
+    appendNameBadges(el, name);
   }
 
   // ------------------------------------------------------------------ Достижения
@@ -530,6 +532,8 @@
     { id: 'wheel_medusa', icon: '🪼', title: 'а типа туса джуса?', desc: 'Выбей тусу медузу в колесе' },
     { id: 'wheel_cats', icon: '🐱', title: 'мяу', desc: 'Выбей котиков в колесе' },
     { id: 'casino_777', icon: '🎰', title: '777', desc: 'Выбей 777 в Казинаке' },
+    { id: 'casino_diamond', icon: '💎', title: 'лазурит?', desc: 'Выбей алмаз в Казинаке' },
+    { id: 'casino_bell', icon: '🔔', title: 'услышал господь нас', desc: 'Выбей колокол в Казинаке' },
     { id: 'messages_100', icon: '💬', title: 'основа развития человека', desc: 'Напиши 100 сообщений' },
     { id: 'first_friend', icon: '🤝', title: 'не один на свете', desc: 'Добавь первого друга' },
     { id: 'first_group', icon: '👥', title: 'коллектив', desc: 'Создай первую группу' },
@@ -545,6 +549,75 @@
 
   function hasAchievement(id) {
     return !!(state.achievements && Object.prototype.hasOwnProperty.call(state.achievements, id));
+  }
+
+  const MAX_NAME_BADGES = 5;
+
+  function sanitizeBadges(ids, earnedMap) {
+    const own = earnedMap || state.achievements || {};
+    const out = [];
+    if (Array.isArray(ids)) {
+      for (const id of ids) {
+        if (typeof id === 'string' && achievementDef(id) && Object.prototype.hasOwnProperty.call(own, id) && !out.includes(id)) out.push(id);
+        if (out.length >= MAX_NAME_BADGES) break;
+      }
+    }
+    return out;
+  }
+
+  function userBadges(name) {
+    if (!name) return [];
+    if (state.me && name === state.me) return state.badges || [];
+    const u = state.users.get(name);
+    return (u && Array.isArray(u.badges)) ? u.badges : [];
+  }
+
+  function appendNameBadges(el, name) {
+    if (!el) return;
+    for (const id of userBadges(name)) {
+      const def = achievementDef(id);
+      if (!def) continue;
+      const badge = document.createElement('span');
+      badge.className = 'name-badge';
+      badge.dataset.badge = id;
+      badge.textContent = def.icon;
+      badge.title = `Достижение: ${def.title}`;
+      badge.setAttribute('aria-label', `Достижение: ${def.title}`);
+      el.appendChild(badge);
+    }
+  }
+
+  function applyOwnBadges(ids) {
+    state.badges = sanitizeBadges(ids);
+    const meEntry = state.me ? state.users.get(state.me) : null;
+    if (meEntry) meEntry.badges = state.badges.slice();
+    if (els.meName && state.me) setUserName(els.meName, state.me);
+    renderAchievementsIfOpen();
+    renderUsers();
+    renderPeerHeader();
+    refreshProfileIfOpen();
+    if (els.membersModal && !els.membersModal.hidden) renderGroupMembers();
+  }
+
+  function toggleNameBadge(id) {
+    if (!state.me || !achievementDef(id) || !hasAchievement(id)) return;
+    const cur = Array.isArray(state.badges) ? state.badges.slice() : [];
+    const idx = cur.indexOf(id);
+    if (idx >= 0) {
+      cur.splice(idx, 1);
+    } else {
+      if (cur.length >= MAX_NAME_BADGES) {
+        showToast(`Рядом с ником можно показывать не больше ${MAX_NAME_BADGES} значков`);
+        return;
+      }
+      cur.push(id);
+    }
+    if (!state.ws || !wsSend({ type: 'set-badges', ids: cur })) {
+      showToast('Нет соединения с сервером');
+      return;
+    }
+    applyOwnBadges(cur);
+    renderAchievementsIfOpen();
   }
 
   function unlockAchievement(id) {
@@ -627,7 +700,23 @@
       } else {
         stateEl.textContent = 'не получено';
       }
-      row.append(ico, meta, stateEl);
+      const right = document.createElement('div');
+      right.className = 'ach-right';
+      right.appendChild(stateEl);
+      if (earned) {
+        const on = (state.badges || []).includes(a.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ach-badge-btn' + (on ? ' active' : '');
+        btn.textContent = on ? '✓ У ника' : 'К нику';
+        btn.title = on ? 'Убрать значок из-под ника' : 'Показывать этот значок рядом с ником';
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleNameBadge(a.id);
+        });
+        right.appendChild(btn);
+      }
+      row.append(ico, meta, right);
       els.achList.appendChild(row);
     }
   }
@@ -1220,6 +1309,8 @@
     state.chess = null;
     state.chessGames = new Map();
     if (state.wheelEffectActive) endWheelEffect();
+    state.achievements = {};
+    state.badges = [];
     state.editing = null;
     closeMessageMenu();
     closeChatMenu();
@@ -1592,6 +1683,9 @@
       case 'achievement_unlocked':
         onAchievementUnlocked(msg);
         break;
+      case 'badges_updated':
+        applyOwnBadges(msg.badges);
+        break;
       case 'message':
         onIncomingMessage(msg);
         break;
@@ -1773,6 +1867,7 @@
     if (els.slotAdminBtns) els.slotAdminBtns.hidden = !state.isAdmin;
     if (!state.isAdmin) adminReset();
     state.achievements = (msg.achievements && typeof msg.achievements === 'object') ? { ...msg.achievements } : {};
+    state.badges = sanitizeBadges(msg.badges, state.achievements);
     renderAchievementsIfOpen();
     loadUnread();
     if (msg.unread && typeof msg.unread === 'object') {
@@ -1838,6 +1933,14 @@
         refreshProfileIfOpen();
       }
     }
+    if (meEntry && Array.isArray(meEntry.badges)) {
+      const clean = sanitizeBadges(meEntry.badges);
+      if (clean.join('|') !== (state.badges || []).join('|')) {
+        state.badges = clean;
+        renderAchievementsIfOpen();
+      }
+    }
+    if (els.meName && state.me) setUserName(els.meName, state.me);
     if (state.peer && !isPeerAvailable(state.peer)) {
       state.peer = null;
       els.app.classList.remove('chat-open');
@@ -8281,8 +8384,8 @@
       }
       if (outcome.type === '777') { unlockAchievement('casino_777'); openSlotEffect('jackpot'); }
       else if (outcome.type === 'fruit') openSlotEffect('fruit');
-      else if (outcome.type === 'bell') openSlotEffect('bell');
-      else if (outcome.type === 'diamond') openSlotEffect('diamond');
+      else if (outcome.type === 'bell') { unlockAchievement('casino_bell'); openSlotEffect('bell'); }
+      else if (outcome.type === 'diamond') { unlockAchievement('casino_diamond'); openSlotEffect('diamond'); }
     }, 420 + 2650 + 100));
   }
 
@@ -8638,6 +8741,7 @@
   function slotAdminTriggerDiamond() {
     if (!state.isAdmin) return;
     if (slotBusy) return;
+    unlockAchievement('casino_diamond');
     slotSetStatic(['💎', '💎', '💎']);
     if (els.slotResult) {
       els.slotResult.hidden = false;
@@ -8649,6 +8753,7 @@
   function slotAdminTriggerBell() {
     if (!state.isAdmin) return;
     if (slotBusy) return;
+    unlockAchievement('casino_bell');
     slotSetStatic(['🔔', '🔔', '🔔']);
     if (els.slotResult) {
       els.slotResult.hidden = false;
