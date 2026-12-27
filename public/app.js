@@ -243,6 +243,9 @@
     slotFx: $('slot-fx'),
     slotFxFall: $('slot-fx-fall'),
     slotFxVideo: $('slot-fx-video'),
+    slotBellStage: $('slot-bell-stage'),
+    slotBellPivot: $('slot-bell-pivot'),
+    slotBellImg: $('slot-bell-img'),
     adminTab: $('settings-tab-admin'),
     adminUsers: $('admin-users'),
     adminNote: $('admin-note'),
@@ -8014,10 +8017,13 @@
   const SLOT_FRUITS = ['🍒', '🍋', '🍉', '🍍', '🍓'];
   const SLOT_JACKPOT_CHANCE = 0.001;
   const SLOT_FRUIT_WIN_CHANCE = 0.12;
+  const SLOT_BELL_CHANCE = 0.03;
+  const SLOT_DIAMOND_CHANCE = 0.006;
   const SLOT_FRUIT_VIDEOS = [
     { webm: 'media/casino/fruits1.webm', mp4: 'media/casino/fruits1-fallback.mp4' },
     { webm: 'media/casino/fruits2.webm', mp4: 'media/casino/fruits2-fallback.mp4' },
   ];
+  const SLOT_DIAMOND_VIDEO = { webm: 'media/casino/diamond.webm', mp4: 'media/casino/diamond-fallback.mp4' };
   const SLOT_JACKPOT_VIDEO = 'media/casino/video777.mp4';
   let slotTimers = [];
   let slotFallTimer = null;
@@ -8150,7 +8156,13 @@
     if (r < SLOT_JACKPOT_CHANCE) {
       return { type: '777', symbols: ['7', '7', '7'] };
     }
-    if (r < SLOT_JACKPOT_CHANCE + SLOT_FRUIT_WIN_CHANCE) {
+    if (r < SLOT_JACKPOT_CHANCE + SLOT_DIAMOND_CHANCE) {
+      return { type: 'diamond', symbols: ['💎', '💎', '💎'] };
+    }
+    if (r < SLOT_JACKPOT_CHANCE + SLOT_DIAMOND_CHANCE + SLOT_BELL_CHANCE) {
+      return { type: 'bell', symbols: ['🔔', '🔔', '🔔'] };
+    }
+    if (r < SLOT_JACKPOT_CHANCE + SLOT_DIAMOND_CHANCE + SLOT_BELL_CHANCE + SLOT_FRUIT_WIN_CHANCE) {
       const fruit = SLOT_FRUITS[Math.min(SLOT_FRUITS.length - 1, Math.floor(Math.random() * SLOT_FRUITS.length))] || SLOT_FRUITS[0];
       return { type: 'fruit', symbols: [fruit, fruit, fruit], fruit };
     }
@@ -8254,11 +8266,15 @@
       if (els.slotResult) {
         els.slotResult.hidden = false;
         if (outcome.type === '777') els.slotResult.textContent = '777 — ДЖЕКПОТ!';
+        else if (outcome.type === 'diamond') els.slotResult.textContent = '💎 💎 💎 — АЛМАЗ! Редчайший выигрыш!';
+        else if (outcome.type === 'bell') els.slotResult.textContent = '🔔 🔔 🔔 — КОЛОКОЛ!';
         else if (outcome.type === 'fruit') els.slotResult.textContent = outcome.fruit + ' ' + outcome.fruit + ' ' + outcome.fruit + ' — фруктовый выигрыш!';
         else els.slotResult.textContent = 'Ничего не выпало';
       }
       if (outcome.type === '777') { unlockAchievement('casino_777'); openSlotEffect('jackpot'); }
       else if (outcome.type === 'fruit') openSlotEffect('fruit');
+      else if (outcome.type === 'bell') openSlotEffect('bell');
+      else if (outcome.type === 'diamond') openSlotEffect('diamond');
     }, 420 + 2650 + 100));
   }
 
@@ -8306,10 +8322,131 @@
     }, 90);
   }
 
+  let slotFxAudios = [];
+  let slotBellRaf = null;
+
+  function slotFxAudio(src, opts) {
+    try {
+      const o = opts || {};
+      const a = new Audio(src);
+      const baseVol = o.volume === undefined ? 1 : o.volume;
+      a.__wheelBase = baseVol;
+      a.volume = Math.max(0, Math.min(1, baseVol * slotVolume()));
+      trackWheelAudio(a);
+      slotFxAudios.push(a);
+      const p = a.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      return a;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function stopSlotFxAudios() {
+    for (const a of slotFxAudios) {
+      try { a.pause(); } catch (e) { /* ok */ }
+    }
+    slotFxAudios = [];
+  }
+
+  function stopSlotBellFx() {
+    if (slotBellRaf) {
+      cancelAnimationFrame(slotBellRaf);
+      slotBellRaf = null;
+    }
+  }
+
+  function slotBellHit() {
+    slotFxAudio('media/casino/wall-hit.mp3', { volume: 1 });
+    slotFxAudio('media/casino/bell.mp3', { volume: 1 });
+    if (els.slotBellStage) {
+      els.slotBellStage.classList.remove('hit');
+      void els.slotBellStage.offsetWidth;
+      els.slotBellStage.classList.add('hit');
+    }
+    if (els.slotFx) {
+      els.slotFx.classList.remove('bell-hit');
+      void els.slotFx.offsetWidth;
+      els.slotFx.classList.add('bell-hit');
+    }
+  }
+
+  // Колокол: висит в воздухе (без башни), раскачивается как колокол на башне
+  // и бьётся о левую и правую стенки экрана — каждый удар озвучен звоном и глухим стуком.
+  function runSlotBell() {
+    const stage = els.slotBellStage;
+    const pivot = els.slotBellPivot;
+    const img = els.slotBellImg;
+    if (!stage || !pivot || !img) return;
+    stopSlotBellFx();
+    stage.hidden = false;
+    const W = window.innerWidth || 1280;
+    const H = window.innerHeight || 720;
+    const size = Math.max(150, Math.min(300, Math.round(Math.min(W, H) * 0.34)));
+    img.style.width = size + 'px';
+    img.style.height = size + 'px';
+    const half = size / 2;
+    const minX = half + 4;
+    const maxX = Math.max(minX, W - half - 4);
+    const y = Math.round(H * 0.4);
+    let x = W / 2;
+    let dir = 1;
+    let phase = 0;
+    let hitKick = 0;
+    let hitDir = 1;
+    let last = performance.now();
+    const t0 = last;
+    const travel = Math.max(160, maxX - minX);
+    const speed = travel / 1.1;
+    const total = 8200;
+    slotFxAudio('media/casino/bell.mp3', { volume: 1 });
+    pivot.style.transform = `translate3d(${x.toFixed(1)}px, ${y}px, 0) translate(-50%, 0) rotate(0deg)`;
+    const frame = (now) => {
+      if (!slotFxActive) {
+        slotBellRaf = null;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const elapsed = now - t0;
+      x += dir * speed * dt;
+      phase += dt * (Math.PI * 2 / 0.78);
+      hitKick = Math.max(0, hitKick - dt * 3.2);
+      if (x >= maxX) {
+        x = maxX;
+        dir = -1;
+        hitDir = -1;
+        hitKick = 1;
+        slotBellHit();
+      } else if (x <= minX) {
+        x = minX;
+        dir = 1;
+        hitDir = 1;
+        hitKick = 1;
+        slotBellHit();
+      }
+      const rot = Math.sin(phase) * 22 + hitKick * hitDir * 16;
+      pivot.style.transform = `translate3d(${x.toFixed(1)}px, ${y}px, 0) translate(-50%, 0) rotate(${rot.toFixed(2)}deg)`;
+      if (elapsed >= total) {
+        slotBellRaf = null;
+        closeSlotEffect();
+        return;
+      }
+      slotBellRaf = requestAnimationFrame(frame);
+    };
+    slotBellRaf = requestAnimationFrame(frame);
+  }
+
   function closeSlotEffect() {
     if (!els.slotFx) return;
     slotStopFalling();
+    stopSlotBellFx();
+    stopSlotFxAudios();
     document.body.classList.remove('slot-shake');
+    if (els.slotBellStage) {
+      els.slotBellStage.hidden = true;
+      els.slotBellStage.classList.remove('hit');
+    }
     const v = els.slotFxVideo;
     if (v) {
       try { v.pause(); } catch (e) { /* ok */ }
@@ -8318,10 +8455,11 @@
       v.classList.remove('alpha-fallback');
       v.removeAttribute('src');
       v.textContent = '';
+      v.hidden = false;
       try { v.load(); } catch (e) { /* ok */ }
     }
     els.slotFx.hidden = true;
-    els.slotFx.classList.remove('fruit', 'jackpot');
+    els.slotFx.classList.remove('fruit', 'jackpot', 'bell', 'diamond', 'bell-hit');
     slotFxActive = false;
     initSlotMachine();
   }
@@ -8332,8 +8470,15 @@
     const v = els.slotFxVideo;
     slotFxActive = true;
     els.slotFx.hidden = false;
-    els.slotFx.classList.add(kind === 'jackpot' ? 'jackpot' : 'fruit');
+    const cls = kind === 'jackpot' ? 'jackpot' : kind === 'bell' ? 'bell' : kind === 'diamond' ? 'diamond' : 'fruit';
+    els.slotFx.classList.add(cls);
     v.textContent = '';
+    if (kind === 'bell') {
+      v.hidden = true;
+      runSlotBell();
+      return;
+    }
+    v.hidden = false;
     if (kind === 'jackpot') {
       const src = document.createElement('source');
       src.src = SLOT_JACKPOT_VIDEO;
@@ -8341,6 +8486,15 @@
       v.appendChild(src);
       document.body.classList.add('slot-shake');
       startSlotFalling();
+    } else if (kind === 'diamond') {
+      const s1 = document.createElement('source');
+      s1.src = SLOT_DIAMOND_VIDEO.webm;
+      s1.type = 'video/webm';
+      const s2 = document.createElement('source');
+      s2.src = SLOT_DIAMOND_VIDEO.mp4;
+      s2.type = 'video/mp4';
+      v.appendChild(s1);
+      v.appendChild(s2);
     } else {
       const pick = SLOT_FRUIT_VIDEOS[Math.floor(Math.random() * SLOT_FRUIT_VIDEOS.length)] || SLOT_FRUIT_VIDEOS[0];
       const s1 = document.createElement('source');
@@ -8353,7 +8507,7 @@
       v.appendChild(s2);
     }
     v.onloadedmetadata = () => {
-      if (kind !== 'fruit') return;
+      if (kind !== 'fruit' && kind !== 'diamond') return;
       const src = v.currentSrc || '';
       v.classList.toggle('alpha-fallback', /\.mp4(\?|$)/i.test(src));
     };

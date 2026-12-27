@@ -3594,3 +3594,59 @@ body.has-wallpaper[data-theme="sepia"] .bg-shade {
 .wallpaper-preview.has-img { border-color: var(--accent); box-shadow: 0 0 0 2px var(--tg-active); }
 .wallpaper-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 200px; }
 .wallpaper-actions .field-note { margin: 0; }
+
+/* ==================== Казинак: алмаз (прозрачное видео) и колокол ==================== */
+.slot-fx.diamond { background: transparent; }
+.slot-fx.diamond .slot-fx-video {
+  width: min(78vw, 860px);
+  max-width: min(86vw, 900px);
+  max-height: 70vh;
+  object-fit: contain;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  opacity: 1;
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.45));
+}
+.slot-fx.diamond .slot-fx-video.alpha-fallback { mix-blend-mode: screen; }
+
+.slot-fx.bell { background: transparent; }
+.slot-fx.bell-hit { animation: slotBellShake 0.24s linear; }
+@keyframes slotBellShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(6px, -3px); }
+  40% { transform: translate(-5px, 3px); }
+  60% { transform: translate(4px, 2px); }
+  80% { transform: translate(-3px, -2px); }
+}
+.slot-bell-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+.slot-bell-pivot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 50% 4%;
+  will-change: transform;
+}
+.slot-bell-img {
+  display: block;
+  width: 300px;
+  height: 300px;
+  filter: drop-shadow(0 16px 22px rgba(0, 0, 0, 0.55));
+  user-select: none;
+  -webkit-user-select: none;
+}
+.slot-bell-stage.hit .slot-bell-img { animation: slotBellHit 0.28s ease; }
+@keyframes slotBellHit {
+  0% { transform: scale(0.9, 1.08) translateX(-6px); }
+  45% { transform: scale(1.07, 0.94) translateX(5px); }
+  100% { transform: none; }
+}
+@media (max-width: 560px) {
+  .slot-fx.diamond .slot-fx-video { max-width: 90vw; max-height: 64vh; }
+}
