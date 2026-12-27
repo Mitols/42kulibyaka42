@@ -3352,7 +3352,7 @@ body[data-theme="dark"] .msg-ticks.read { color: #7fd4ff; }
 .forward-empty { padding: 18px 12px; font-size: 13.5px; color: var(--tg-text-2); text-align: center; }
 
 /* --- аватарка открывается на весь экран по нажатию --- */
-.avatar.has-img[data-avatar-user] { cursor: zoom-in; }
+#profile-modal .avatar.has-img[data-avatar-user] { cursor: zoom-in; }
 
 @media (max-width: 760px) {
   .settings-window { width: 100%; height: min(92vh, 700px); }

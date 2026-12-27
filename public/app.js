@@ -3437,9 +3437,9 @@
   if (els.imgViewerClose) els.imgViewerClose.addEventListener('click', closeImageViewer);
   if (els.imgViewer) els.imgViewer.addEventListener('click', (e) => { if (e.target === els.imgViewer) closeImageViewer(); });
 
-  // Нажатие на аватарку человека открывает фото на весь экран
+  // Нажатие на аватарку открывает фото на весь экран только в открытом профиле человека
   document.addEventListener('click', (e) => {
-    const av = e.target && e.target.closest ? e.target.closest('.avatar[data-avatar-user]') : null;
+    const av = e.target && e.target.closest ? e.target.closest('#profile-modal .avatar[data-avatar-user]') : null;
     if (!av) return;
     const name = av.dataset.avatarUser;
     const url = userAvatar(name);
