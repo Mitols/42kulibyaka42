@@ -275,6 +275,9 @@
     membersSub: $('members-sub'),
     membersList: $('members-list'),
     slotAdmin777: $('slot-admin-777'),
+    slotAdminBtns: $('slot-admin-btns'),
+    slotAdminDiamond: $('slot-admin-diamond'),
+    slotAdminBell: $('slot-admin-bell'),
     achSummary: $('ach-summary'),
     achList: $('ach-list'),
     profileAch: $('profile-ach'),
@@ -1767,6 +1770,7 @@
     state.isAdmin = !!msg.admin;
     if (els.adminTab) els.adminTab.hidden = !state.isAdmin;
     if (els.slotAdmin777) els.slotAdmin777.hidden = !state.isAdmin;
+    if (els.slotAdminBtns) els.slotAdminBtns.hidden = !state.isAdmin;
     if (!state.isAdmin) adminReset();
     state.achievements = (msg.achievements && typeof msg.achievements === 'object') ? { ...msg.achievements } : {};
     renderAchievementsIfOpen();
@@ -5888,6 +5892,7 @@
     state.adminThread = null;
     if (els.adminTab && !state.isAdmin) els.adminTab.hidden = true;
     if (els.slotAdmin777 && !state.isAdmin) els.slotAdmin777.hidden = true;
+    if (els.slotAdminBtns && !state.isAdmin) els.slotAdminBtns.hidden = true;
     renderAdminAll();
   }
 
@@ -8630,9 +8635,33 @@
     openSlotEffect('jackpot');
   }
 
+  function slotAdminTriggerDiamond() {
+    if (!state.isAdmin) return;
+    if (slotBusy) return;
+    slotSetStatic(['💎', '💎', '💎']);
+    if (els.slotResult) {
+      els.slotResult.hidden = false;
+      els.slotResult.textContent = '💎 💎 💎 — АЛМАЗ! Редчайший выигрыш!';
+    }
+    openSlotEffect('diamond');
+  }
+
+  function slotAdminTriggerBell() {
+    if (!state.isAdmin) return;
+    if (slotBusy) return;
+    slotSetStatic(['🔔', '🔔', '🔔']);
+    if (els.slotResult) {
+      els.slotResult.hidden = false;
+      els.slotResult.textContent = '🔔 🔔 🔔 — КОЛОКОЛ!';
+    }
+    openSlotEffect('bell');
+  }
+
   if (els.slotLever) els.slotLever.addEventListener('click', pullSlotLever);
   if (els.slotFx) els.slotFx.addEventListener('click', closeSlotEffect);
   if (els.slotAdmin777) els.slotAdmin777.addEventListener('click', slotAdminTrigger777);
+  if (els.slotAdminDiamond) els.slotAdminDiamond.addEventListener('click', slotAdminTriggerDiamond);
+  if (els.slotAdminBell) els.slotAdminBell.addEventListener('click', slotAdminTriggerBell);
   initSlotMachine();
 
   // ------------------------------------------------------------------ Проверка микрофона/камеры в настройках

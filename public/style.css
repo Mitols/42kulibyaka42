@@ -3704,3 +3704,55 @@ body.has-wallpaper[data-theme="sepia"] .bg-shade {
   will-change: transform;
   animation: slotFall var(--fall, 2.4s) linear forwards;
 }
+
+/* --- кнопки выигрышей для администратора в «Казинаке»: 777, алмаз, колокол --- */
+.slot-admin-btns {
+  position: absolute;
+  left: 2px;
+  bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 5;
+}
+.slot-admin-btns[hidden] { display: none !important; }
+.slot-admin-btn {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 3px solid #f2c14e;
+  background: radial-gradient(circle at 35% 30%, #ff7667, #d32b2b 55%, #7c1111 100%);
+  color: #ffe08a;
+  font: 900 17px/1 'Arial Black', Arial, sans-serif;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  overflow: hidden;
+}
+.slot-admin-btn:hover { filter: brightness(1.1); }
+.slot-admin-btn:active { transform: scale(0.96); }
+.slot-admin-btn.diamond {
+  border-color: #7ff3e3;
+  background: radial-gradient(circle at 35% 30%, #b8fff4, #35c9b8 58%, #0d6e66 100%);
+}
+.slot-admin-btn.bell {
+  border-color: #e8c76a;
+  background: radial-gradient(circle at 35% 30%, #7a8a99, #3a4652 60%, #1b2229 100%);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+.slot-admin-btn img {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+.slot-admin-btn.bell img { width: 44px; height: 44px; }
