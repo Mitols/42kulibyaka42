@@ -3650,3 +3650,57 @@ body.has-wallpaper[data-theme="sepia"] .bg-shade {
 @media (max-width: 560px) {
   .slot-fx.diamond .slot-fx-video { max-width: 90vw; max-height: 64vh; }
 }
+
+/* --- Казинак: падающие алмазы с сиянием (когда рука открывается) и колокольчики при ударах --- */
+.slot-gem-fall { z-index: 3; }
+.slot-fall-gem {
+  position: absolute;
+  top: 0;
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  pointer-events: none;
+  will-change: transform, filter;
+  animation: slotFall var(--fall, 2.5s) linear forwards, slotGemTwinkle 0.42s ease-in-out infinite alternate;
+}
+.slot-fall-gem.slot-fall-spark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-family: "Segoe UI Symbol", "Segoe UI Emoji", Arial, sans-serif;
+  font-weight: 700;
+  color: #eafffb;
+  animation: slotFall var(--fall, 2.5s) linear forwards, slotSparkTwinkle 0.34s ease-in-out infinite alternate;
+}
+@keyframes slotGemTwinkle {
+  from {
+    filter: brightness(1) drop-shadow(0 0 6px rgba(120, 255, 235, 0.55)) drop-shadow(0 0 calc(10px * var(--glow, 1)) rgba(120, 255, 235, 0.85));
+  }
+  to {
+    filter: brightness(1.5) drop-shadow(0 0 14px rgba(190, 255, 246, 1)) drop-shadow(0 0 calc(22px * var(--glow, 1)) rgba(120, 255, 235, 1));
+  }
+}
+@keyframes slotSparkTwinkle {
+  from { color: #8ff3e3; opacity: 0.5; }
+  to { color: #ffffff; opacity: 1; }
+}
+
+.slot-bell-fall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.slot-fall-bell {
+  position: absolute;
+  top: 0;
+  display: block;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.5));
+  will-change: transform;
+  animation: slotFall var(--fall, 2.4s) linear forwards;
+}
