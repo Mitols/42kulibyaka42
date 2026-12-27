@@ -6221,7 +6221,7 @@
     wheel: { color: '#6366f1', sub: 'Крути колесо и выигрывай' },
     casino: { color: '#dc2626', sub: 'Рычаг и джекпот 777' },
     achievements: { color: '#eab308', sub: 'Награды за действия' },
-    admin: { color: '#14b8a6', sub: 'Пользователи и диалоги' },
+    admin: { color: '#14b8a6', sub: '' },
     about: { color: '#38bdf8', sub: 'Версия и статистика' },
   };
 
