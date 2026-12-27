@@ -6220,7 +6220,6 @@
     chess: { color: '#0ea5e9', sub: 'Партии с ботом и друзьями' },
     wheel: { color: '#6366f1', sub: 'Крути колесо и выигрывай' },
     casino: { color: '#dc2626', sub: 'Рычаг и джекпот 777' },
-    kulerun: { color: '#14a8e0', sub: 'Бой с кулером из DELTARUNE' },
     achievements: { color: '#eab308', sub: 'Награды за действия' },
     admin: { color: '#14b8a6', sub: 'Пользователи и диалоги' },
     about: { color: '#38bdf8', sub: 'Версия и статистика' },
@@ -6258,7 +6257,7 @@
   }
 
   function setSettingsSection(section) {
-    const allowed = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'kulerun', 'achievements', 'about'];
+    const allowed = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'achievements', 'about'];
     if (state.isAdmin) allowed.push('admin');
     const sec = allowed.includes(section) ? section : 'profile';
     state.settingsSection = sec;
@@ -6274,7 +6273,6 @@
     if (sec === 'achievements') renderAchievementsPane();
     if (sec === 'profile') renderSettingsProfileAch();
     if (sec === 'admin') { renderAdminAll(); loadAdminUsers(); }
-    if (window.Kulerun) window.Kulerun.setVisible(sec === 'kulerun');
   }
 
   function openSettings(section) {
@@ -6301,7 +6299,6 @@
 
   function closeSettings() {
     if (els.settingsModal) els.settingsModal.hidden = true;
-    if (window.Kulerun) window.Kulerun.setVisible(false);
     stopCallTest();
     if (state.wheelSpinning) {
       state.wheelSpinning = false;

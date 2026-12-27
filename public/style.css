@@ -2981,20 +2981,6 @@ body.wheel-shake .modal-card {
   pointer-events: none;
   white-space: nowrap;
 }
-/* --- Кулерун: бой с WATERCOOLER --- */
-.kulerun-wrap { width: 100%; max-width: 900px; margin: 10px auto 0; border-radius: 14px; overflow: hidden; background: #000; border: 2px solid #2a1030; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
-.kulerun-wrap canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; cursor: pointer; outline: none; touch-action: manipulation; }
-.kulerun-sound { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--tg-text-2, #aaa); cursor: pointer; }
-.kulerun-sound input { accent-color: #35c7e8; width: 16px; height: 16px; }
-.kulerun-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
-.kulerun-bar .kulerun-sound { margin-top: 0; }
-.kulerun-fs { padding: 7px 14px; border-radius: 9px; border: 1px solid #3a1f4e; background: #1a0d24; color: #e6d8ff; font-size: 13px; cursor: pointer; line-height: 1.2; }
-.kulerun-fs:hover { background: #2a1638; }
-.kulerun-fs:active { transform: translateY(1px); }
-.kulerun-wrap:fullscreen { width: 100vw; height: 100vh; max-width: none; margin: 0; border: 0; border-radius: 0; display: flex; align-items: center; justify-content: center; background: #000; box-shadow: none; }
-.kulerun-wrap:fullscreen canvas { width: min(100vw, 177.7778vh); max-width: none; max-height: 100vh; height: auto; aspect-ratio: 16 / 9; }
-.kulerun-wrap:-webkit-full-screen { width: 100vw; height: 100vh; max-width: none; margin: 0; border: 0; border-radius: 0; display: flex; align-items: center; justify-content: center; background: #000; box-shadow: none; }
-.kulerun-wrap:-webkit-full-screen canvas { width: min(100vw, 177.7778vh); max-width: none; max-height: 100vh; height: auto; aspect-ratio: 16 / 9; }
 /* --- переливающийся разноцветный фон для джекпота 777 --- */
 .slot-fx.jackpot.rainbow-glow {
   background: rgba(0, 0, 0, 0.22);
