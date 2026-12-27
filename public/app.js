@@ -134,10 +134,6 @@
     profileEdit: $('profile-edit'),
     settingsModal: $('settings-modal'),
     settingsClose: $('settings-close'),
-    settingsBack: $('settings-back'),
-    settingsBackMobile: $('settings-back-mobile'),
-    settingsMobileTitle: $('settings-mobile-title'),
-    settingsWindow: document.querySelector('#settings-modal .settings-window'),
     settingsAvatar: $('settings-avatar'),
     settingsMeName: $('settings-me-name'),
     settingsTabs: [...document.querySelectorAll('.settings-tab[data-section]')],
@@ -6006,15 +6002,6 @@
     if (sec === 'achievements') renderAchievementsPane();
     if (sec === 'profile') renderSettingsProfileAch();
     if (sec === 'admin') { renderAdminAll(); loadAdminUsers(); }
-    if (els.settingsMobileTitle) {
-      const tab = els.settingsTabs.find((t) => t.dataset.section === sec);
-      const lbl = tab && tab.querySelector('.settings-tab-title');
-      els.settingsMobileTitle.textContent = lbl ? lbl.textContent : 'Настройки';
-    }
-  }
-
-  function isMobileSettings() {
-    try { return window.matchMedia('(max-width: 760px)').matches; } catch (e) { return false; }
   }
 
   function openSettings(section) {
@@ -6027,16 +6014,13 @@
     if (els.pwNew2) els.pwNew2.value = '';
     setUserName(els.settingsMeName, state.me);
     fillProfileForm();
-    const explicit = !!(section && section !== 'list');
-    const mobile = isMobileSettings();
-    setSettingsSection(explicit ? section : (state.settingsSection || 'profile'));
+    setSettingsSection(section || state.settingsSection || 'profile');
     syncThemeControls();
     applyFontSize(state.fontSize);
     syncNotificationControls();
     renderCallIceInfo();
     renderChessPane();
     els.settingsModal.hidden = false;
-    if (els.settingsWindow) els.settingsWindow.classList.toggle('in-section', explicit || !mobile);
     if (state.settingsSection === 'profile') {
       paintAvatar(els.settingsAvatar, state.me);
     }
@@ -6047,28 +6031,11 @@
     stopCallTest();
   }
 
-  function settingsShowList() {
-    if (els.settingsWindow) els.settingsWindow.classList.remove('in-section');
-  }
-
-  function settingsGoBack() {
-    if (els.settingsWindow && isMobileSettings() && els.settingsWindow.classList.contains('in-section')) {
-      settingsShowList();
-      return;
-    }
-    closeSettings();
-  }
-
-  els.settingsTabs.forEach((t) => t.addEventListener('click', () => {
-    setSettingsSection(t.dataset.section);
-    if (els.settingsWindow && isMobileSettings()) els.settingsWindow.classList.add('in-section');
-  }));
+  els.settingsTabs.forEach((t) => t.addEventListener('click', () => setSettingsSection(t.dataset.section)));
   els.settingsClose.addEventListener('click', closeSettings);
-  if (els.settingsBack) els.settingsBack.addEventListener('click', settingsGoBack);
-  if (els.settingsBackMobile) els.settingsBackMobile.addEventListener('click', settingsGoBack);
   els.settingsModal.addEventListener('click', (e) => { if (e.target === els.settingsModal) closeSettings(); });
-  els.btnSettings.addEventListener('click', () => openSettings('list'));
-  els.meRow.addEventListener('click', () => openSettings('list'));
+  els.btnSettings.addEventListener('click', () => openSettings('profile'));
+  els.meRow.addEventListener('click', () => openSettings('profile'));
   els.profileAvatar.addEventListener('click', () => { if (profileModalName === state.me) openSettings('profile'); });
 
   els.profBio.addEventListener('input', updateBioCount);
