@@ -650,11 +650,14 @@
         </div>
         <div class="settings-pane" data-pane="kulerun" hidden>
           <h2 class="pane-title">Кулерун</h2>
-          <p class="settings-text">Сначала — меню в стиле DELTARUNE с кнопкой «ИГРАТЬ», без сцены встречи: сразу бой с WATERCOOLER (FIGHT, ACT, ITEM, SPARE, DEFEND, TP, душа, атака дождём). Управление: стрелки или WASD — меню и душа, Z / Enter — подтвердить, X / Esc — назад; мышь тоже работает.</p>
+          <p class="settings-text">Сначала — меню в стиле DELTARUNE с кнопкой «ИГРАТЬ», без сцены встречи: сразу бой с WATERCOOLER (FIGHT, ACT, ITEM, SPARE, DEFEND, TP, душа, атака дождём). Герои, кулер, душа, пули и курсор — спрайты из DELTARUNE. Управление: стрелки или WASD — меню и душа, Z / Enter — подтвердить, X / Esc — назад, F или двойной клик — во весь экран; мышь тоже работает.</p>
           <div class="kulerun-wrap">
             <canvas id="kulerun-canvas" width="640" height="360" tabindex="0" aria-label="Бой с WATERCOOLER"></canvas>
           </div>
-          <label class="kulerun-sound"><input type="checkbox" id="kulerun-sound" checked> Звук боя</label>
+          <div class="kulerun-bar">
+            <label class="kulerun-sound"><input type="checkbox" id="kulerun-sound" checked> Звук боя</label>
+            <button type="button" class="kulerun-fs" id="kulerun-fullscreen" aria-pressed="false">На весь экран</button>
+          </div>
         </div>
         <div class="settings-pane" data-pane="admin" hidden>
           <h2 class="pane-title">Админ</h2>
@@ -843,7 +846,7 @@
   </div>
 
   <script src="chess.js"></script>
-  <script src="kulerun.js?v=20261227n"></script>
+  <script src="kulerun.js?v=20261227p"></script>
   <script src="app.js?v=20261227n"></script>
 </body>
 </html>

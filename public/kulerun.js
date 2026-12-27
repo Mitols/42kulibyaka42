@@ -1,4 +1,4 @@
-/* Кулерун — бой с Watercooler из DELTARUNE (фан-реализация, canvas 2D, пиксельный шрифт). */
+/* Кулерун — бой с Watercooler из DELTARUNE (фан-реализация, canvas 2D, спрайты из атласа kulerun-sprites.png). */
 const FONT = {
   " ": '00000/00000/00000/00000/00000/00000/00000',
   "A": '01110/10001/10001/11111/10001/10001/10001',
@@ -178,15 +178,8 @@ const FONT = {
     return lines.length;
   }
   function heartCursor(x, y) {
-    // красное пиксельное сердце 9x8 (как курсор в DELTARUNE)
-    const m = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
-    const s = 1.6;
-    for (let ry = 0; ry < m.length; ry += 1) {
-      const row = m[ry];
-      for (let cx = 0; cx < row.length; cx += 1) {
-        if (row[cx] === '#') r(x + cx * s, y + ry * s, s, s, '#ff2a2a');
-      }
-    }
+    // красное сердце-курсор (спрайт SOUL из DELTARUNE)
+    drawSoul(x + 6, y + 5, 13, false);
   }
 
   // ------------------------------------------------------------ звук
@@ -711,113 +704,78 @@ const FONT = {
     K.titleIdx = 0;
   }
 
-  // ------------------------------------------------------------ спрайты
-  function drawKris(x, feet, t, opts) {
+  // ------------------------------------------------------------ спрайты из DELTARUNE (атлас kulerun-sprites.png)
+  const SPR = {
+    kris0: [2, 2, 31, 35], kris1: [35, 2, 33, 35], kris2: [70, 2, 34, 35],
+    kris3: [106, 2, 33, 35], kris4: [141, 2, 33, 35], kris5: [176, 2, 32, 35],
+    susie0: [210, 2, 27, 50], susie1: [239, 2, 27, 50],
+    ralsei0: [268, 2, 28, 52], ralsei1: [298, 2, 28, 53], ralsei2: [328, 2, 28, 53],
+    ralsei3: [358, 2, 28, 53], ralsei4: [388, 2, 28, 53], ralsei5: [418, 2, 28, 53],
+    ralsei6: [448, 2, 28, 52],
+    cooler_blue: [478, 2, 27, 43], cooler_pink: [2, 57, 27, 43],
+    cooler_dry: [31, 57, 27, 43], cooler_grey: [60, 57, 27, 43],
+    soul: [89, 57, 22, 22], bullet_big: [113, 57, 74, 30], bullet_dot: [189, 57, 24, 22],
+  };
+  const SPR_IMG = new Image();
+  let SPR_OK = false;
+  SPR_IMG.onload = () => { SPR_OK = true; };
+  SPR_IMG.onerror = () => { SPR_OK = false; };
+  SPR_IMG.src = 'kulerun-sprites.png?v=1';
+  const WHITE_TINT = 'brightness(0) invert(1)';
+
+  function spr(name, cx, bottom, scale, opts) {
+    if (!SPR_OK) return;
+    const s = SPR[name];
+    if (!s) return;
     const o = opts || {};
-    const u = 2, top = feet - 58;
-    const px = (dx, dy, w, h, c) => r(x + dx * u, top + dy * u, w * u, h * u, c);
-    const skin = '#f0cdb8', hair = '#1c2f70', armor = '#2e6f9e', armorL = '#6cc4e4', dark = '#1b2238';
-    // волосы
-    px(7, 0, 9, 3, hair); px(5, 2, 13, 4, hair); px(5, 5, 3, 6, hair); px(16, 5, 3, 5, hair);
-    px(7, 5, 5, 3, hair); px(13, 5, 4, 2, hair);
-    // лицо
-    px(9, 5, 6, 8, skin); px(9, 10, 2, 2, '#2a2a3a');
-    // корпус
-    px(6, 13, 11, 10, armor); px(6, 13, 11, 2, armorL); px(5, 14, 2, 6, armorL); px(16, 14, 2, 6, armorL);
-    px(10, 16, 3, 5, '#d6f1fb');
-    // рука
-    px(16, 18, 2, 4, armor);
-    // ноги
-    px(8, 23, 3, 4, dark); px(12, 23, 3, 4, dark);
-    px(7, 26, 4, 2, '#0d1020'); px(12, 26, 4, 2, '#0d1020');
-    // розовый меч
-    px(17, 15, 2, 4, '#a9784e'); px(16, 14, 4, 1, '#d6a45a');
-    px(18, 11, 2, 4, '#f3b6d2'); px(20, 8, 2, 4, '#ffeaf4'); px(22, 5, 2, 4, '#f3b6d2'); px(23, 2, 2, 4, '#ffeaf4');
+    const w = Math.round(s[2] * scale), h = Math.round(s[3] * scale);
+    const x = Math.round(o.left != null ? o.left : cx - w / 2);
+    const y = Math.round(bottom - h);
+    ctx.save();
+    if (o.alpha != null) ctx.globalAlpha = o.alpha;
+    if (o.white) ctx.filter = WHITE_TINT;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(SPR_IMG, s[0], s[1], s[2], s[3], x, y, w, h);
+    ctx.restore();
   }
 
-  function drawSusie(x, feet, t, opts) {
-    const u = 2, top = feet - 56;
-    const px = (dx, dy, w, h, c) => r(x + dx * u, top + dy * u, w * u, h * u, c);
-    const hair = '#8a2f9e', hairL = '#b556c9', skin = '#e9b8d0', jacket = '#3a1c4e', jacketL = '#5a2f72', dark = '#1c1430';
-    // грива
-    px(7, 0, 9, 3, hair); px(4, 2, 15, 5, hair); px(3, 6, 6, 12, hair); px(5, 7, 3, 6, hairL);
-    px(16, 4, 4, 8, hair);
-    // морда
-    px(10, 6, 8, 7, skin); px(15, 8, 2, 2, '#ffe14d'); px(12, 11, 6, 3, '#f8f2dc'); px(13, 12, 1, 1, '#2a1020'); px(16, 12, 1, 1, '#2a1020');
-    // чёлка
-    px(9, 6, 6, 2, hair);
-    // куртка
-    px(7, 14, 12, 9, jacket); px(7, 14, 12, 2, jacketL); px(12, 15, 2, 8, dark); px(18, 15, 2, 6, jacketL);
-    // ноги
-    px(8, 23, 3, 4, dark); px(13, 23, 3, 4, dark);
-    px(7, 27, 4, 2, '#0d0a18'); px(13, 27, 4, 2, '#0d0a18');
-    // топор
-    px(19, 16, 2, 10, '#a98d5c'); px(21, 10, 2, 8, '#a98d5c');
-    px(21, 4, 5, 8, '#9fb8d8'); px(24, 4, 3, 8, '#d7e6f6'); px(23, 6, 2, 4, '#5b6f8c');
+  function sprCenter(name, cx, cy, w, h, angle, alpha) {
+    if (!SPR_OK) return;
+    const s = SPR[name];
+    if (!s) return;
+    ctx.save();
+    if (alpha != null) ctx.globalAlpha = alpha;
+    ctx.translate(cx, cy);
+    if (angle) ctx.rotate(angle);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(SPR_IMG, s[0], s[1], s[2], s[3], -w / 2, -h / 2, w, h);
+    ctx.restore();
   }
 
-  function drawRalsei(x, feet, t, opts) {
-    const u = 2, top = feet - 48;
-    const px = (dx, dy, w, h, c) => r(x + dx * u, top + dy * u, w * u, h * u, c);
-    const green = '#2f9d64', greenD = '#1f7048', greenL = '#4cc487', scarf = '#ff8fb8', fur = '#f2f2f2';
-    // шляпа
-    px(8, 1, 8, 2, green); px(6, 3, 12, 2, green); px(8, 2, 6, 1, greenL); px(11, 0, 3, 2, greenL);
-    // рога
-    px(4, 6, 2, 4, '#f09ab8'); px(16, 6, 2, 4, '#f09ab8');
-    // голова
-    px(6, 5, 10, 6, fur); px(7, 7, 3, 2, '#7be0ff'); px(12, 7, 3, 2, '#7be0ff'); px(10, 7, 2, 1, '#111');
-    px(9, 10, 4, 1, '#b0b0b0');
-    // шарф
-    px(6, 11, 10, 2, scarf); px(13, 12, 2, 4, scarf);
-    // мантия
-    px(5, 13, 12, 8, green); px(4, 19, 14, 3, greenD); px(9, 13, 2, 8, greenL);
-    // ноги
-    px(7, 22, 3, 2, dark2()); px(11, 22, 3, 2, dark2());
-    function dark2() { return '#123822'; }
+  const HERO_SCALE = { kris: 1.3, susie: 1.05, ralsei: 1.05 };
+  const HERO_LEFT = { kris: -20, susie: -14, ralsei: -15 };
+
+  function heroFrame(m) {
+    const t = K.now;
+    if (m.id === 'kris') return 'kris' + (Math.floor(t / 150) % 6);
+    if (m.id === 'susie') return 'susie' + (Math.floor(t / 430) % 2);
+    return 'ralsei' + (Math.floor(t / 150) % 7);
   }
 
-  function coolerRects(c, x, feet, o) {
-    const u = 2, top = feet - 74, baseX = x - 25;
-    const px = (dx, dy, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(baseX + dx * u), Math.round(top + dy * u), Math.round(w * u), Math.round(h * u)); };
-    const pink = !!o.pink;
-    const water = pink ? '#ff8fd4' : '#3f9fe0', waterL = pink ? '#ffd0ec' : '#a9e6fa', waterD = pink ? '#cf5aa2' : '#2a6fa8';
-    const body = '#d4d5e6', bodyD = '#8f91ab', bodyL = '#f4f4fb', line = '#2f3044';
-    // бак
-    px(6, 0, 8, 2, line); px(5, 2, 10, 8, line); px(6, 10, 8, 3, line);
-    px(6, 3, 8, 6, water); px(7, 4, 6, 1, waterL); px(7, 6, 6, 1, waterL); px(7, 8, 6, 1, waterD);
-    // горлышко/крышка
-    px(8, -2, 4, 2, waterD); px(7, -1, 6, 1, water);
-    // корпус
-    px(3, 13, 13, 19, line); px(4, 14, 11, 17, body);
-    px(4, 14, 2, 17, bodyL); px(13, 14, 2, 17, bodyD);
-    // панель с краниками
-    px(6, 17, 7, 6, line); px(7, 18, 5, 4, '#ececf5');
-    px(8, 19, 1, 2, '#e04040'); px(10, 19, 1, 2, '#4090e0');
-    px(6, 24, 7, 5, line); px(7, 25, 5, 3, '#b9bbd2');
-    // основание
-    px(3, 32, 13, 2, line); px(4, 33, 11, 1, bodyD);
-    // колонка стаканов справа
-    px(17, 9, 5, 21, line); px(18, 10, 3, 19, body); px(18, 10, 1, 19, bodyL);
-    px(18, 11, 3, 1, waterD); px(18, 13, 3, 1, waterL);
-    px(19, 16, 1, 4, water); px(19, 20, 1, 1, waterD);
-    px(17, 30, 5, 3, line); px(18, 31, 3, 2, water);
-    // капли у носика
-    if (o.spareable) {
-      px(19, 22, 1, 1, '#ffffff');
-    }
+  function drawHero(m, x, feet) {
+    spr(heroFrame(m), x + (HERO_LEFT[m.id] || 0), feet, HERO_SCALE[m.id] || 1.05, { left: x + (HERO_LEFT[m.id] || 0) });
   }
 
-  let coolOff = null;
-  function drawCoolerSilhouette(x, feet) {
-    if (!coolOff) { coolOff = document.createElement('canvas'); coolOff.width = 140; coolOff.height = 120; }
-    const oc = coolOff.getContext('2d');
-    oc.clearRect(0, 0, 140, 120);
-    coolerRects(oc, 70, 100, {});
-    oc.globalCompositeOperation = 'source-in';
-    oc.fillStyle = '#ffffff';
-    oc.fillRect(0, 0, 140, 120);
-    oc.globalCompositeOperation = 'source-over';
-    ctx.drawImage(coolOff, Math.round(x - 70), Math.round(feet - 100));
+  function coolerSpriteName(pink, tired) {
+    if (pink) return 'cooler_pink';
+    if (tired) return 'cooler_grey';
+    return 'cooler_blue';
+  }
+
+  function drawCooler(x, feet, opts) {
+    const o = opts || {};
+    const name = coolerSpriteName(o.pink, o.tired);
+    spr(name, x, feet, 2, { white: o.white, alpha: o.alpha });
   }
 
   function drawArena() {
@@ -833,40 +791,57 @@ const FONT = {
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, 238);
   }
 
+  function drawSoul(cx, cy, size, white) {
+    if (SPR_OK) {
+      const s = SPR.soul;
+      const k = size / s[3];
+      ctx.save();
+      if (white) ctx.filter = WHITE_TINT;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(SPR_IMG, s[0], s[1], s[2], s[3], Math.round(cx - s[2] * k / 2), Math.round(cy - s[3] * k / 2), Math.round(s[2] * k), Math.round(s[3] * k));
+      ctx.restore();
+      return;
+    }
+    // запасной вариант, пока атлас не загрузился
+    const pat = ['0110110', '1111111', '1111111', '0111110', '0011100', '0001000'];
+    const u = size / 6;
+    ctx.fillStyle = white ? '#ffffff' : '#ff2a2a';
+    for (let ry = 0; ry < pat.length; ry += 1) {
+      for (let cx2 = 0; cx2 < 7; cx2 += 1) {
+        if (pat[ry][cx2] === '1') ctx.fillRect(Math.round(cx - 3.5 * u + cx2 * u), Math.round(cy - 3 * u + ry * u), Math.ceil(u), Math.ceil(u));
+      }
+    }
+  }
+
+  function drawSlashFx() {
+    if (!K.slash) return;
+    const p = clamp(K.slash.t / K.slash.dur, 0, 1);
+    const big = !!K.slash.big;
+    const sc = big ? 2.4 : 1.7;
+    const bx = 372 + p * 22;
+    const by = big ? 104 : 100;
+    sprCenter('bullet_big', bx, by, 74 * sc, 30 * sc, -2.2 + p * 1.5, 1 - p * 0.45);
+  }
+
   function drawHeroesAndEnemy() {
     const t = K.now;
     for (const m of K.members) {
       if (!m.alive) continue;
-      const bob = m.defending ? Math.round(Math.sin(t * 0.012) * 1) : 0;
-      if (m.id === 'kris') drawKris(m.x, m.feet + bob, t);
-      else if (m.id === 'susie') drawSusie(m.x, m.feet + bob, t);
-      else drawRalsei(m.x, m.feet + bob, t);
+      const bob = m.defending ? Math.round(Math.sin(t * 0.012)) : 0;
+      drawHero(m, m.x, m.feet + bob);
     }
     const e = K.enemy;
     if (K.silhouette) {
-      drawCoolerSilhouette(e.x, e.feet);
+      drawCooler(e.x, e.feet, { white: true });
     } else {
-      const bob = Math.round(Math.sin(t * 0.004) * 1);
+      const bob = Math.round(Math.sin(t * 0.004));
       const hit = t < (e.hitUntil || 0);
       const shake = hit ? Math.round((Math.random() - 0.5) * 6) : 0;
-      coolerRects(ctx, e.x + shake, e.feet + bob, { pink: t < e.pinkUntil, spareable: e.spareable });
-      if (hit) { ctx.globalAlpha = 0.45; r(e.x - 26 + shake, e.feet - 82, 88, 86, '#ffffff'); ctx.globalAlpha = 1; }
+      const pink = t < e.pinkUntil;
+      drawCooler(e.x + shake, e.feet + bob, { pink, tired: e.tired });
+      if (hit) drawCooler(e.x + shake, e.feet + bob, { pink, tired: e.tired, white: true, alpha: 0.55 });
     }
-    // вспышка-удар
-    if (K.slash) {
-      const p = clamp(K.slash.t / K.slash.dur, 0, 1);
-      const bx = 380, by = 70;
-      ctx.save();
-      ctx.translate(bx, by);
-      ctx.rotate(-0.8 + p * 1.9);
-      ctx.globalAlpha = 1 - p * 0.5;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-80, -5, 160, 10);
-      ctx.fillStyle = '#ffe48a';
-      ctx.fillRect(-80, -5, 160, 3);
-      ctx.restore();
-      ctx.globalAlpha = 1;
-    }
+    drawSlashFx();
   }
 
   // ------------------------------------------------------------ HUD
@@ -1153,14 +1128,8 @@ const FONT = {
 
   // ------------------------------------------------------------ бой: экран атаки, удар
   function drawHeart(x, y, s, color) {
-    const pat = ['0110110', '1111111', '1111111', '0111110', '0011100', '0001000'];
-    ctx.fillStyle = color || '#ff2a2a';
-    const w = 7 * s, h = 6 * s;
-    for (let ry = 0; ry < pat.length; ry += 1) {
-      for (let cx = 0; cx < 7; cx += 1) {
-        if (pat[ry][cx] === '1') ctx.fillRect(Math.round(x - w / 2 + cx * s), Math.round(y - h / 2 + ry * s), Math.ceil(s), Math.ceil(s));
-      }
-    }
+    // спрайт SOUL из DELTARUNE (s ~ 1.7-2.4 — размер как раньше)
+    drawSoul(x, y, Math.round(s * 11), color === '#ffffff');
   }
 
   function drawAttackBoard() {
@@ -1186,19 +1155,23 @@ const FONT = {
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.closePath(); ctx.fill();
-    // белые капли-овалы
+    // капли-пули — спрайт пули из DELTARUNE
     for (const d of a.droplets) {
       let ang;
       if (d.mode === 2) ang = d.ang + Math.PI / 2;
       else ang = Math.atan2(d.vy || 0, d.vx || 1);
-      ctx.save();
-      ctx.translate(d.x, d.y);
-      ctx.rotate(ang);
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, d.r * 2.15, d.r * 0.95, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const sz = Math.round(d.r * 4.6);
+      if (SPR_OK) sprCenter('bullet_dot', d.x, d.y, sz, sz, ang + Math.PI / 2, 1);
+      else {
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, d.r * 2.15, d.r * 0.95, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
     // душа
     const soul = a.soul;
@@ -1235,6 +1208,14 @@ const FONT = {
     ptext(title, tx, 100, '#59c8ff', 5);
     const sub = 'БОЙ С ВОДОКУЛЕРОМ';
     ptext(sub, Math.round(320 - fontW(sub, 2) / 2), 160, '#9a8ab0', 2);
+    // персонажи из DELTARUNE (атлас kulerun-sprites.png)
+    if (SPR_OK) {
+      const tn = K.now;
+      spr('ralsei' + (Math.floor(tn / 190) % 7), 58, 300, 1.25);
+      spr('susie' + (Math.floor(tn / 430) % 2), 124, 300, 1.25);
+      spr('kris' + (Math.floor(tn / 150) % 6), 196, 300, 1.3);
+      spr('cooler_blue', 540, 300, 2.6);
+    }
     // сердце-украшение
     const hb = Math.floor(K.now / 500) % 2 === 0;
     if (hb) drawHeart(320, 192, 1.7, '#ff2a2a');
@@ -1380,6 +1361,7 @@ const FONT = {
     if (!K.visible) return;
     const k = e.code;
     K.keys[k] = true;
+    if (k === 'KeyF' && !e.repeat) { toggleFullscreen(); return; }
     const handled = (() => {
       if (K.scene === 'title') {
         if (k === 'ArrowUp' || k === 'KeyW') { K.titleIdx = (K.titleIdx + TITLE_ITEMS.length - 1) % TITLE_ITEMS.length; sfx.move(); return true; }
@@ -1513,8 +1495,38 @@ const FONT = {
     K.last = 0;
     if (!K.raf) K.raf = requestAnimationFrame(loop);
   }
-  function hide() { K.visible = false; K.keys = {}; }
+  function hide() {
+    K.visible = false; K.keys = {};
+    if (document.fullscreenElement && document.fullscreenElement === gameWrap) { try { document.exitFullscreen(); } catch (e) { /* ok */ } }
+  }
   function setVisible(v) { if (v) show(); else hide(); }
+
+  // ------------------------------------------------------------ полный экран
+  const gameWrap = canvas.parentElement;
+  const fsBtn = document.getElementById('kulerun-fullscreen');
+  function isFullscreen() { return !!document.fullscreenElement && document.fullscreenElement === gameWrap; }
+  function updateFsBtn() {
+    if (!fsBtn) return;
+    fsBtn.textContent = isFullscreen() ? 'Выйти из полного экрана' : 'На весь экран';
+    fsBtn.setAttribute('aria-pressed', isFullscreen() ? 'true' : 'false');
+  }
+  function toggleFullscreen() {
+    if (!gameWrap) return;
+    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) { /* ok */ } return; }
+    const req = gameWrap.requestFullscreen || gameWrap.webkitRequestFullscreen;
+    if (!req) return;
+    try {
+      const res = req.call(gameWrap);
+      if (res && res.catch) res.catch(() => {});
+    } catch (e) { /* ok */ }
+  }
+  if (fsBtn) fsBtn.addEventListener('click', (e) => { e.preventDefault(); toggleFullscreen(); });
+  canvas.addEventListener('dblclick', (e) => { e.preventDefault(); toggleFullscreen(); });
+  document.addEventListener('fullscreenchange', () => {
+    updateFsBtn();
+    if (K.visible) { try { canvas.focus({ preventScroll: true }); } catch (e) { /* ok */ } }
+  });
+  updateFsBtn();
 
   function startBattle() { ensureAudio(); sfx.start(); newBattle(); }
 
@@ -1544,6 +1556,8 @@ const FONT = {
     setKey: (code, down) => { K.keys[code] = !!down; },
     skip: () => { if (K.attack) K.attack.t = K.attack.dur - 0.05; },
     actListFor,
+    toggleFullscreen,
+    isFullscreen,
   };
 })();
 
