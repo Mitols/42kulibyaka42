@@ -496,6 +496,8 @@
     { id: 'messages_100', icon: '💬', title: 'основа развития человека', desc: 'Напиши 100 сообщений' },
     { id: 'first_friend', icon: '🤝', title: 'не один на свете', desc: 'Добавь первого друга' },
     { id: 'first_group', icon: '👥', title: 'коллектив', desc: 'Создай первую группу' },
+    { id: 'avatar_changed', icon: '🎭', title: 'перевоплощение', desc: 'Смени аватарку' },
+    { id: 'bio_written', icon: '📝', title: 'Автобиография', desc: 'Напиши описание в профиле' },
   ];
 
   const pendingAchievements = new Set();
@@ -530,10 +532,24 @@
     }
     renderAchievementsIfOpen();
     refreshProfileIfOpen();
-    if (!had) {
-      showToast(`🏆 Достижение: «${def.title}»`, 4500);
+    if (!had) queueAchToast(def.title);
+  }
+
+  const achToastQueue = [];
+  let achToastBusy = false;
+
+  function queueAchToast(title) {
+    achToastQueue.push(title);
+    if (achToastBusy) return;
+    achToastBusy = true;
+    const next = () => {
+      const t = achToastQueue.shift();
+      if (t === undefined) { achToastBusy = false; return; }
+      showToast(`🏆 Достижение: «${t}»`, 4500);
       if (state.soundOn) tone(880, 0.12, 0.06, 0, 'sine', 'notify');
-    }
+      setTimeout(next, 4700);
+    };
+    next();
   }
 
   function renderAchievementsIfOpen() {
@@ -5580,6 +5596,14 @@
       u.bio = msg.bio || '';
       u.avatar = msg.avatar || '';
       if (msg.username) u.username = msg.username;
+    }
+    if (state.meProfile) {
+      const prevAvatar = state.meProfile.avatar || '';
+      const prevBio = (state.meProfile.bio || '').trim();
+      const nextAvatar = msg.avatar || '';
+      const nextBio = (msg.bio || '').trim();
+      if (nextAvatar && nextAvatar !== prevAvatar) unlockAchievement('avatar_changed');
+      if (nextBio && !prevBio) unlockAchievement('bio_written');
     }
     if (msg.name === state.me && state.meProfile) {
       state.meProfile.bio = msg.bio || '';

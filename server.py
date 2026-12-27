@@ -70,6 +70,8 @@ ACHIEVEMENTS = {
     "messages_100": {"title": "основа развития человека", "desc": "Напиши 100 сообщений"},
     "first_friend": {"title": "не один на свете", "desc": "Добавь первого друга"},
     "first_group": {"title": "коллектив", "desc": "Создай первую группу"},
+    "avatar_changed": {"title": "перевоплощение", "desc": "Смени аватарку"},
+    "bio_written": {"title": "Автобиография", "desc": "Напиши описание в профиле"},
 }
 MIN_PASSWORD = 4
 MAX_PASSWORD = 128
