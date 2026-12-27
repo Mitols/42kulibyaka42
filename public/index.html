@@ -534,7 +534,10 @@
           <p class="settings-text">Настройте громкость звуков мессенджера. Значения сохраняются в этом браузере.</p>
           <label class="setting-range-label" for="vol-notify">Громкость уведомлений <span id="vol-notify-val">100%</span></label>
           <input type="range" id="vol-notify" class="settings-range" min="0" max="100" step="5" value="100">
-          <div class="field-note">Звук новых сообщений (сам сигнал включается в разделе «Уведомления»), а также громкость звуков и видео в «42колесе».</div>
+          <div class="field-note">Звук новых сообщений (сам сигнал включается в разделе «Уведомления»).</div>
+          <label class="setting-range-label" for="vol-wheel">Громкость 42колеса <span id="vol-wheel-val">100%</span></label>
+          <input type="range" id="vol-wheel" class="settings-range" min="0" max="100" step="5" value="100">
+          <div class="field-note">Звук вращения колеса, звуки и видео, которые выпадают в «42колесе», а также звуки «Казинака».</div>
           <label class="setting-range-label" for="vol-call">Громкость звонка <span id="vol-call-val">100%</span></label>
           <input type="range" id="vol-call" class="settings-range" min="0" max="100" step="5" value="100">
           <div class="field-note">Громкость гудка при входящем звонке.</div>
@@ -548,6 +551,7 @@
           </label>
           <div class="settings-actions">
             <button type="button" id="sound-test-notify" class="btn">Проверить уведомление</button>
+            <button type="button" id="sound-test-wheel" class="btn">Проверить 42колесо</button>
             <button type="button" id="sound-test-call" class="btn">Проверить звонок</button>
           </div>
         </div>
@@ -822,6 +826,6 @@
   </div>
 
   <script src="chess.js"></script>
-  <script src="app.js?v=20261227d"></script>
+  <script src="app.js?v=20261227e"></script>
 </body>
 </html>

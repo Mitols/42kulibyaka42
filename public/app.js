@@ -161,6 +161,9 @@
     wallpaperInput: $('wallpaper-input'),
     setSound: $('set-sound'),
     setBadgeTitle: $('set-badge-title'),
+    volWheel: $('vol-wheel'),
+    volWheelVal: $('vol-wheel-val'),
+    soundTestWheel: $('sound-test-wheel'),
     setRing: $('set-ring'),
     volNotify: $('vol-notify'),
     volNotifyVal: $('vol-notify-val'),
@@ -282,6 +285,7 @@
   const LS_BADGE = 'kulebaka_badge_title';
   const LS_VOL_NOTIFY = 'kulebaka_vol_notify';
   const LS_VOL_CALL = 'kulebaka_vol_call';
+  const LS_VOL_WHEEL = 'kulebaka_vol_wheel';
   const LS_RING = 'kulebaka_ring';
 
   const state = {
@@ -330,6 +334,7 @@
     soundOn: true,
     badgeTitle: true,
     notifyVolume: 1,
+    wheelVolume: 1,
     callVolume: 1,
     ringOn: true,
     pendingAvatar: undefined,
@@ -686,6 +691,7 @@
       let volume = 1;
       if (channel === 'notify') volume = state.notifyVolume;
       else if (channel === 'call') volume = state.callVolume;
+      else if (channel === 'wheel') volume = state.wheelVolume;
       const gain = gainVal * volume;
       if (gain <= 0.0003) return;
       const ctx = ensureAudio();
@@ -5481,8 +5487,11 @@
   function syncSoundControls() {
     const nv = Math.round((Number(state.notifyVolume) || 0) * 100);
     const cv = Math.round((Number(state.callVolume) || 0) * 100);
+    const wv = Math.round((Number(state.wheelVolume) || 0) * 100);
     if (els.volNotify) els.volNotify.value = String(nv);
     if (els.volNotifyVal) els.volNotifyVal.textContent = nv + '%';
+    if (els.volWheel) els.volWheel.value = String(wv);
+    if (els.volWheelVal) els.volWheelVal.textContent = wv + '%';
     if (els.volCall) els.volCall.value = String(cv);
     if (els.volCallVal) els.volCallVal.textContent = cv + '%';
     if (els.setRing) els.setRing.checked = !!state.ringOn;
@@ -5491,6 +5500,19 @@
   function playTestNotify() {
     tone(880, 0.12, 0.07, 0, 'sine', 'notify');
     tone(1180, 0.14, 0.07, 0.15, 'sine', 'notify');
+  }
+
+  function playTestWheel() {
+    const vol = Math.max(0, Math.min(1, Number(state.wheelVolume) || 0));
+    if (vol <= 0) return;
+    let delay = 0;
+    let gap = 55;
+    for (let i = 0; i < 10; i += 1) {
+      tone(1250 + (i % 2) * 130, 0.035, 0.09 * vol, delay, 'square');
+      delay += gap / 1000;
+      gap *= 1.14;
+    }
+    tone(320, 0.09, 0.07 * vol, delay + 0.05, 'triangle');
   }
 
   function playTestRing() {
@@ -5503,9 +5525,18 @@
       state.notifyVolume = Math.min(1, Math.max(0, Number(els.volNotify.value) / 100));
       if (els.volNotifyVal) els.volNotifyVal.textContent = els.volNotify.value + '%';
       try { localStorage.setItem(LS_VOL_NOTIFY, String(state.notifyVolume)); } catch (e) { /* ok */ }
-      applyWheelVolume();
     });
   }
+  if (els.volWheel) {
+    els.volWheel.addEventListener('input', () => {
+      state.wheelVolume = Math.min(1, Math.max(0, Number(els.volWheel.value) / 100));
+      if (els.volWheelVal) els.volWheelVal.textContent = els.volWheel.value + '%';
+      try { localStorage.setItem(LS_VOL_WHEEL, String(state.wheelVolume)); } catch (e) { /* ok */ }
+      applyWheelVolume();
+    });
+    els.volWheel.addEventListener('change', () => { playTestWheel(); });
+  }
+  if (els.soundTestWheel) els.soundTestWheel.addEventListener('click', playTestWheel);
   if (els.volCall) {
     els.volCall.addEventListener('input', () => {
       state.callVolume = Math.min(1, Math.max(0, Number(els.volCall.value) / 100));
@@ -6156,6 +6187,12 @@
   function closeSettings() {
     if (els.settingsModal) els.settingsModal.hidden = true;
     stopCallTest();
+    if (state.wheelSpinning) {
+      state.wheelSpinning = false;
+      stopWheelSpinSound();
+      if (state.wheelSpinTimer) { clearTimeout(state.wheelSpinTimer); state.wheelSpinTimer = null; }
+      if (els.wheelDisc) els.wheelDisc.style.transition = 'none';
+    }
   }
 
   els.settingsTabs.forEach((t) => t.addEventListener('click', () => setSettingsSection(t.dataset.section)));
@@ -7458,8 +7495,11 @@
   ];
   const WHEEL_CATS = ['media/wheel/cat1.mp4', 'media/wheel/cat2.mp4', 'media/wheel/cat3.mp4', 'media/wheel/cat4.mp4', 'media/wheel/cat5.mp4'];
   const WHEEL_VOLUME = 0.9;
+  const WHEEL_SPIN_MS = 4600;
+  const WHEEL_SPIN_BEZIER = [0.14, 0.72, 0.12, 1];
   let wheelAudios = [];
   let wheelTimers = [];
+  let wheelSpinRaf = null;
 
   function wheelRad(deg) {
     return (deg - 90) * Math.PI / 180;
@@ -7605,7 +7645,7 @@
   }
 
   function wheelVolume() {
-    const nv = Number(state.notifyVolume);
+    const nv = Number(state.wheelVolume);
     const scale = Number.isFinite(nv) ? Math.min(1, Math.max(0, nv)) : 1;
     return Math.max(0, Math.min(1, WHEEL_VOLUME * scale));
   }
@@ -7646,6 +7686,76 @@
     }
   }
 
+  // Звук вращения колеса: «тики» при прохождении каждого сектора мимо стрелки.
+  // Кривая совпадает с CSS-переходом диска (cubic-bezier(0.14, 0.72, 0.12, 1)), поэтому тики замедляются вместе с колесом.
+  function wheelBezier(p1, p2, t) {
+    const c = 3 * p1;
+    const b = 3 * (p2 - p1) - c;
+    const a = 1 - c - b;
+    return ((a * t + b) * t + c) * t;
+  }
+
+  function wheelBezierSlope(p1, p2, t) {
+    const c = 3 * p1;
+    const b = 3 * (p2 - p1) - c;
+    const a = 1 - c - b;
+    return (3 * a * t + 2 * b) * t + c;
+  }
+
+  function wheelBezierSolveX(x, x1, x2) {
+    let t = x;
+    for (let i = 0; i < 6; i += 1) {
+      const dx = wheelBezier(x1, x2, t) - x;
+      if (Math.abs(dx) < 0.0001) break;
+      const d = wheelBezierSlope(x1, x2, t);
+      if (Math.abs(d) < 0.0001) break;
+      t = Math.min(1, Math.max(0, t - dx / d));
+    }
+    return Math.min(1, Math.max(0, t));
+  }
+
+  function wheelTick(strength) {
+    const k = Number.isFinite(strength) ? Math.max(0.25, Math.min(1, strength)) : 1;
+    tone(1250 + Math.random() * 220, 0.028, 0.06 * k, 0, 'triangle', 'wheel');
+    tone(540 + Math.random() * 90, 0.04, 0.05 * k, 0.004, 'square', 'wheel');
+  }
+
+  function stopWheelSpinSound() {
+    if (wheelSpinRaf) {
+      cancelAnimationFrame(wheelSpinRaf);
+      wheelSpinRaf = null;
+    }
+  }
+
+  function startWheelSpinSound(startRot, finalRot) {
+    stopWheelSpinSound();
+    if (typeof requestAnimationFrame !== 'function') return;
+    const [x1, y1, x2, y2] = WHEEL_SPIN_BEZIER;
+    const total = finalRot - startRot;
+    const sectorDeg = 360 / WHEEL_PRIZES.length;
+    const t0 = performance.now();
+    let lastSector = Math.floor(startRot / sectorDeg);
+    const step = (now) => {
+      if (!state.wheelSpinning) {
+        wheelSpinRaf = null;
+        return;
+      }
+      const u = Math.min(1, (now - t0) / WHEEL_SPIN_MS);
+      const tx = wheelBezierSolveX(u, x1, x2);
+      const progress = wheelBezier(y1, y2, tx);
+      const speed = Math.max(0, wheelBezierSlope(y1, y2, tx));
+      const angle = startRot + total * progress;
+      const sector = Math.floor(angle / sectorDeg);
+      if (sector !== lastSector) {
+        lastSector = sector;
+        wheelTick(0.45 + 0.55 * Math.min(1, speed / 2.2));
+      }
+      if (u < 1) wheelSpinRaf = requestAnimationFrame(step);
+      else wheelSpinRaf = null;
+    };
+    wheelSpinRaf = requestAnimationFrame(step);
+  }
+
   function resetWheelFx() {
     if (els.wheelFxSpiders) els.wheelFxSpiders.textContent = '';
     if (els.wheelFxElephant) els.wheelFxElephant.hidden = true;
@@ -7665,6 +7775,7 @@
 
   function endWheelEffect() {
     state.wheelEffectActive = false;
+    stopWheelSpinSound();
     clearWheelTimers();
     for (const a of wheelAudios) {
       try { a.pause(); } catch (e) { /* ok */ }
@@ -7788,7 +7899,7 @@
     });
     for (let t = 0; t < longest * 1000 - 500; t += 330) {
       wheelLater(() => {
-        try { if (typeof tone === 'function') tone(62, 0.16, 0.29, 0, 'sine'); } catch (e) { /* ok */ }
+        try { if (typeof tone === 'function') tone(62, 0.16, 0.29, 0, 'sine', 'wheel'); } catch (e) { /* ok */ }
         document.body.classList.add('wheel-shake');
         setTimeout(() => document.body.classList.remove('wheel-shake'), 150);
       }, 250 + t);
@@ -7865,11 +7976,13 @@
     const jitter = (Math.random() - 0.5) * sweep * 0.62;
     const finalRot = cur + 360 * 6 + need + jitter;
     state.wheelRotation = finalRot;
-    disc.style.transition = 'transform 4.6s cubic-bezier(0.14, 0.72, 0.12, 1)';
+    disc.style.transition = `transform ${WHEEL_SPIN_MS}ms cubic-bezier(0.14, 0.72, 0.12, 1)`;
     disc.style.transform = `rotate(${finalRot}deg)`;
+    startWheelSpinSound(cur, finalRot);
     if (state.wheelSpinTimer) clearTimeout(state.wheelSpinTimer);
     state.wheelSpinTimer = setTimeout(() => {
       state.wheelSpinning = false;
+      stopWheelSpinSound();
       if (els.wheelResult) {
         els.wheelResult.hidden = false;
         els.wheelResult.textContent = `Выпало: ${prize.emoji} ${prize.title}`;
@@ -7931,6 +8044,7 @@
           try {
             const clone = new Audio('media/casino/lever-pull.mp3');
             clone.volume = slotVolume();
+            trackWheelAudio(clone);
             clone.play().catch(() => {});
           } catch (e) { /* ok */ }
         });
@@ -7964,7 +8078,7 @@
         osc.connect(g2).connect(ctx.destination);
         osc.start(t0);
         osc.stop(t0 + 0.05);
-        tone(1900 + Math.random() * 300, 0.03, 0.025, 0, 'square');
+        tone(1900 + Math.random() * 300, 0.03, 0.025, 0, 'square', 'wheel');
       } catch (e) { /* ok */ }
     };
     click();
@@ -8011,8 +8125,8 @@
   function slotReelStopSound(index) {
     try {
       const base = 520 - index * 70;
-      tone(base, 0.09, 0.08, 0, 'triangle');
-      tone(base * 1.5, 0.1, 0.05, 0.02, 'sine');
+      tone(base, 0.09, 0.08, 0, 'triangle', 'wheel');
+      tone(base * 1.5, 0.1, 0.05, 0.02, 'sine', 'wheel');
       const ctx = ensureAudio();
       if (ctx) {
         const t0 = ctx.currentTime;
@@ -8351,8 +8465,10 @@
     state.badgeTitle = localStorage.getItem(LS_BADGE) !== '0';
     const nv = parseFloat(localStorage.getItem(LS_VOL_NOTIFY));
     const cv = parseFloat(localStorage.getItem(LS_VOL_CALL));
+    const wv = parseFloat(localStorage.getItem(LS_VOL_WHEEL));
     state.notifyVolume = Number.isFinite(nv) ? Math.min(1, Math.max(0, nv)) : 1;
     state.callVolume = Number.isFinite(cv) ? Math.min(1, Math.max(0, cv)) : 1;
+    state.wheelVolume = Number.isFinite(wv) ? Math.min(1, Math.max(0, wv)) : 1;
     state.ringOn = localStorage.getItem(LS_RING) !== '0';
     applyFontSize(localStorage.getItem(LS_FONT) || 'm');
     applyTheme(localStorage.getItem(LS_THEME) || 'dark', localStorage.getItem(LS_ACCENT) || 'blue');
