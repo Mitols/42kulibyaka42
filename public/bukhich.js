@@ -1206,103 +1206,25 @@
     if (S.scene === 'over') drawOver();
   }
 
-  // ------------------------------------------------------------ фоновая музыка (свой эмбиент-луп)
+  // ------------------------------------------------------------ фоновая музыка (трек в бою)
   const MUSIC_KEY = 'kulebaka_bukhich_music';
-  const music = { playing: false, timer: 0, nextT: 0, step: 0, master: null };
-  const MUSIC_CHORDS = [
-    [146.83, 220.0, 349.23, 440.0],
-    [116.54, 174.61, 293.66, 349.23],
-    [98.0, 146.83, 233.08, 311.13],
-    [110.0, 164.81, 261.63, 311.13],
-  ];
-  const MUSIC_BPM = 70;
+  const bgm = new Audio('media/bukhich/bukhich-music.mp3?v=1');
+  bgm.loop = true;
+  bgm.preload = 'auto';
+  bgm.volume = 0.6;
 
-  function musicChord(freqs, t0, dur) {
-    const a = ac();
-    if (!a || !music.master) return;
-    freqs.forEach((f, i) => {
-      for (let d = 0; d < 2; d += 1) {
-        const o = a.createOscillator();
-        const g = a.createGain();
-        const filt = a.createBiquadFilter();
-        filt.type = 'lowpass';
-        filt.frequency.value = 620 + i * 120;
-        o.type = i === 0 ? 'triangle' : 'sawtooth';
-        o.detune.value = d === 0 ? -6 : 7;
-        o.frequency.value = f;
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.exponentialRampToValueAtTime(i === 0 ? 0.08 : 0.028, t0 + dur * 0.25);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 1.05);
-        o.connect(filt); filt.connect(g); g.connect(music.master);
-        o.start(t0); o.stop(t0 + dur * 1.1);
-      }
-    });
-  }
-  function musicPluck(freq, t0, vol) {
-    const a = ac();
-    if (!a || !music.master) return;
-    const o = a.createOscillator();
-    const g = a.createGain();
-    o.type = 'triangle';
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol || 0.05, t0 + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9);
-    o.connect(g); g.connect(music.master);
-    o.start(t0); o.stop(t0 + 1.0);
-  }
-  function musicTick() {
-    const a = ac();
-    if (!a || !music.playing || !music.master) return;
-    const beat = 60 / MUSIC_BPM;
-    const bar = beat * 4;
-    while (music.nextT < a.currentTime + 1.2) {
-      const ci = music.step % MUSIC_CHORDS.length;
-      const t = music.nextT;
-      musicChord(MUSIC_CHORDS[ci], t, bar);
-      const scale = [587.33, 659.25, 698.46, 880.0, 932.33, 1046.5];
-      const n = 2 + (music.step % 2);
-      for (let k = 0; k < n; k += 1) {
-        const f = scale[(music.step * 3 + k * 2) % scale.length];
-        musicPluck(f, t + (k * 2 + 1) * beat * 0.75, 0.032);
-      }
-      music.step += 1;
-      music.nextT += bar;
-    }
-  }
   function musicStart() {
-    if (!S.musicOn || music.playing) return;
-    const a = ac();
-    if (!a) return;
+    if (!S.musicOn) return;
     try {
-      if (!music.master) {
-        music.master = a.createGain();
-        music.master.gain.value = 0.0001;
-        music.master.connect(a.destination);
-      }
-      const g = music.master.gain;
-      g.cancelScheduledValues(a.currentTime);
-      g.setValueAtTime(Math.max(0.0001, g.value || 0.0001), a.currentTime);
-      g.exponentialRampToValueAtTime(0.32, a.currentTime + 1.6);
+      const p = bgm.play();
+      if (p && p.catch) p.catch(() => {});
     } catch (e) { /* ignore */ }
-    music.playing = true;
-    music.nextT = a.currentTime + 0.1;
-    music.step = 0;
-    music.timer = setInterval(musicTick, 250);
-    musicTick();
   }
   function musicStop() {
-    music.playing = false;
-    if (music.timer) { clearInterval(music.timer); music.timer = 0; }
-    const a = ac();
-    if (a && music.master) {
-      try {
-        const g = music.master.gain;
-        g.cancelScheduledValues(a.currentTime);
-        g.setValueAtTime(Math.max(0.0001, g.value || 0.0001), a.currentTime);
-        g.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.5);
-      } catch (e) { /* ignore */ }
-    }
+    try { bgm.pause(); } catch (e) { /* ignore */ }
+  }
+  function musicKick() {
+    if (S.visible && S.musicOn && bgm.paused) musicStart();
   }
   function toggleMusic() {
     S.musicOn = !S.musicOn;
@@ -1392,6 +1314,7 @@
 
   canvas.addEventListener('click', (e) => {
     if (!S.visible) return;
+    musicKick();
     const p = cpos(e);
     if (S.scene === 'title') {
       if (hit(p.x, p.y, S.hits.start)) startGame();
@@ -1417,6 +1340,7 @@
 
   window.addEventListener('keydown', (e) => {
     if (!S.visible) return;
+    musicKick();
     const k = e.key;
     if (S.scene === 'title') {
       if (k === 'Enter' || k === ' ') { e.preventDefault(); startGame(); }
@@ -1478,6 +1402,7 @@
     show, hide, setVisible,
     restart: startGame,
     toggleFullscreen: toggleFs,
+    musicState: () => ({ on: S.musicOn, paused: bgm.paused, ready: bgm.readyState, src: bgm.currentSrc, t: bgm.currentTime }),
     hits: () => S.hits,
   };
 })();
