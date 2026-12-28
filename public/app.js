@@ -209,12 +209,15 @@
     chessWindow: $('chess-window'),
     chessWinHead: $('chess-win-head'),
     chessMin: $('chess-min'),
+    chessFs: $('chess-fs'),
     chessChip: $('chess-chip'),
     chessChipText: $('chess-chip-text'),
     chessActiveRow: $('chess-active-row'),
     chessActiveText: $('chess-active-text'),
     chessOpenWindow: $('chess-open-window'),
     chessBotLevel: $('chess-bot-level'),
+    chessBotColor: $('chess-bot-color'),
+    chessBotNote: $('chess-bot-note'),
     chessBotStart: $('chess-bot-start'),
     chessFriends: $('chess-friends'),
     chessInvites: $('chess-invites'),
@@ -349,7 +352,9 @@ const LS_RING = 'kulebaka_ring';
     chess: null,
     chessGames: new Map(),
     chessBotLevel: 'medium',
+    chessBotColor: 'w',
     chessMinimized: false,
+    chessFullscreen: false,
     chessWinPos: null,
     uploadBusy: false,
     callMinimized: false,
@@ -7006,6 +7011,7 @@ const LS_RING = 'kulebaka_ring';
     if (!els.chessWindow) return;
     const g = state.chess;
     const minimized = !!(g && state.chessMinimized);
+    if ((!g || minimized) && state.chessFullscreen) setChessFullscreen(false);
     els.chessWindow.hidden = !g || minimized;
     if (els.chessChip) {
       els.chessChip.hidden = !minimized;
@@ -7016,25 +7022,69 @@ const LS_RING = 'kulebaka_ring';
     if (g && !minimized) renderChessPlay();
   }
 
+  // Полноэкранный режим окна шахмат (занимает весь экран поверх чата и звонков)
+  function setChessFullscreen(on) {
+    const next = !!on;
+    if (state.chessFullscreen === next) return;
+    state.chessFullscreen = next;
+    if (els.chessWindow) els.chessWindow.classList.toggle('fullscreen', next);
+    if (els.chessFs) {
+      els.chessFs.title = next ? 'Выйти из полноэкранного режима' : 'На весь экран';
+      els.chessFs.setAttribute('aria-label', next ? 'Выйти из полноэкранного режима шахмат' : 'Развернуть шахматы на весь экран');
+      els.chessFs.classList.toggle('active', next);
+    }
+    if (!next) applyChessWinPos();
+  }
+
+  function toggleChessFullscreen() {
+    if (!state.chess) return;
+    if (state.chessMinimized) {
+      state.chessMinimized = false;
+      renderChessIfOpen();
+    }
+    setChessFullscreen(!state.chessFullscreen);
+  }
+
   function openChessWindow() {
     if (!state.chess) return;
     state.chessMinimized = false;
     if (els.emojiPanel && !els.emojiPanel.hidden) setEmojiPanel(false);
     if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
     renderChessIfOpen();
-    applyChessWinPos();
+    if (!state.chessFullscreen) applyChessWinPos();
   }
 
   function minimizeChessWindow() {
     if (!state.chess) return;
+    setChessFullscreen(false);
     state.chessMinimized = true;
     renderChessIfOpen();
   }
 
   function closeChessWindow() {
+    setChessFullscreen(false);
     state.chess = null;
     state.chessMinimized = false;
     renderChessIfOpen();
+  }
+
+  const CHESS_BOT_COLOR_HINTS = {
+    w: 'Вы играете белыми, бот — чёрными.',
+    b: 'Вы играете чёрными (доска перевёрнута), бот — белыми и ходит первым.',
+    random: 'Цвет выберется случайно при старте партии.',
+  };
+
+  function updateChessBotNote() {
+    if (!els.chessBotNote) return;
+    const hint = CHESS_BOT_COLOR_HINTS[state.chessBotColor] || CHESS_BOT_COLOR_HINTS.w;
+    els.chessBotNote.textContent = `${hint} «Сложный» думает дольше, но играет сильнее.`;
+  }
+
+  function pickChessBotColor() {
+    const pref = state.chessBotColor;
+    if (pref === 'b') return 'b';
+    if (pref === 'random') return Math.random() < 0.5 ? 'w' : 'b';
+    return 'w';
   }
 
   function renderChessPane() {
@@ -7044,6 +7094,12 @@ const LS_RING = 'kulebaka_ring';
         b.classList.toggle('active', b.dataset.level === state.chessBotLevel);
       });
     }
+    if (els.chessBotColor) {
+      els.chessBotColor.querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.color === state.chessBotColor);
+      });
+    }
+    updateChessBotNote();
     renderChessSetup();
   }
 
@@ -7224,10 +7280,11 @@ const LS_RING = 'kulebaka_ring';
     const lvl = ['easy', 'medium', 'hard'].includes(level) ? level : state.chessBotLevel;
     state.chessBotLevel = lvl;
     try { localStorage.setItem('kulebaka_chess_level', lvl); } catch (e) { /* ok */ }
-    state.chess = {
+    const myColor = pickChessBotColor();
+    const g = {
       mode: 'bot',
       level: lvl,
-      color: 'w',
+      color: myColor,
       gameId: null,
       opponent: 'Бот',
       state: Chess.initialState(),
@@ -7243,7 +7300,11 @@ const LS_RING = 'kulebaka_ring';
       drawOffer: null,
       lastAnim: null,
     };
+    // Если играем чёрными — первый ход за ботом (белые)
+    if (g.state.turn !== g.color) g.thinking = true;
+    state.chess = g;
     openChessWindow();
+    if (state.chess === g && !g.over && g.mode === 'bot' && g.state.turn !== g.color) scheduleChessBot(g);
   }
 
   function startChessFriend(game) {
@@ -7413,6 +7474,7 @@ const LS_RING = 'kulebaka_ring';
 
   function commitChessMove(g, move) {
     if (!Chess || !g || g.over || !move) return;
+    const moverColor = g.state.turn;
     const san = Chess.toSAN(g.state, move);
     const next = Chess.makeMove(g.state, move);
     if (!next) return;
@@ -7421,7 +7483,7 @@ const LS_RING = 'kulebaka_ring';
       to: move.to,
       capturedSquare: move.capturedSquare === undefined ? null : move.capturedSquare,
       castle: move.castle || null,
-      color: g.color,
+      color: moverColor,
     };
     g.state = next;
     g.history.push({ san, move });
@@ -7956,6 +8018,7 @@ const LS_RING = 'kulebaka_ring';
   function applyChessWinPos() {
     const win = els.chessWindow;
     if (!win || win.hidden) return;
+    if (state.chessFullscreen) return;
     const pos = state.chessWinPos;
     if (!pos) {
       win.style.left = '';
@@ -7995,6 +8058,7 @@ const LS_RING = 'kulebaka_ring';
     els.chessWinHead.addEventListener('pointerdown', (e) => {
       if (e.target.closest && e.target.closest('button')) return;
       if (!els.chessWindow || els.chessWindow.hidden) return;
+      if (state.chessFullscreen) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const rect = els.chessWindow.getBoundingClientRect();
       chessWinDrag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top, pid: e.pointerId };
@@ -8029,9 +8093,21 @@ const LS_RING = 'kulebaka_ring';
       });
     });
   }
+  if (els.chessBotColor) {
+    els.chessBotColor.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        const c = ['w', 'b', 'random'].includes(b.dataset.color) ? b.dataset.color : 'w';
+        state.chessBotColor = c;
+        try { localStorage.setItem('kulebaka_chess_color', c); } catch (e) { /* ok */ }
+        els.chessBotColor.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.color === c));
+        updateChessBotNote();
+      });
+    });
+  }
   if (els.chessBotStart) els.chessBotStart.addEventListener('click', () => startChessBot());
   if (els.chessBack) els.chessBack.addEventListener('click', closeChessWindow);
   if (els.chessMin) els.chessMin.addEventListener('click', minimizeChessWindow);
+  if (els.chessFs) els.chessFs.addEventListener('click', toggleChessFullscreen);
   if (els.chessChip) {
     els.chessChip.addEventListener('click', () => {
       if (!state.chess) return;
@@ -8100,6 +8176,8 @@ const LS_RING = 'kulebaka_ring';
   try {
     const savedLevel = localStorage.getItem('kulebaka_chess_level');
     if (['easy', 'medium', 'hard'].includes(savedLevel)) state.chessBotLevel = savedLevel;
+    const savedColor = localStorage.getItem('kulebaka_chess_color');
+    if (['w', 'b', 'random'].includes(savedColor)) state.chessBotColor = savedColor;
   } catch (e) { /* ok */ }
 
   // ------------------------------------------------------------------ 42колесо
@@ -9327,6 +9405,7 @@ const LS_RING = 'kulebaka_ring';
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (state.chessFullscreen && state.chess && !state.chessMinimized) { setChessFullscreen(false); return; }
     if (els.callVolMenu && !els.callVolMenu.hidden) { closeCallVolMenu(); return; }
     if (els.callPickModal && !els.callPickModal.hidden) { closeCallPicker(); return; }
     if (els.msgMenu && !els.msgMenu.hidden) { closeMessageMenu(); return; }

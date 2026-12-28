@@ -3877,3 +3877,68 @@ body.has-wallpaper[data-theme="sepia"] .bg-shade {
   pointer-events: none;
   backdrop-filter: blur(4px);
 }
+
+/* --- шахматы: выбор цвета за бота и полноэкранный режим --- */
+.chess-bot-color-row { margin-top: 8px; }
+.chess-color-label { font-size: 13px; color: var(--tg-text-2, #9aa7b8); }
+.chess-win-btn.active { background: var(--accent); color: #fff; }
+.chess-window.fullscreen {
+  left: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-height: none !important;
+  border-radius: 0;
+  border: none;
+  z-index: 95;
+  animation: none;
+}
+.chess-window.fullscreen .chess-win-head { cursor: default; }
+.chess-window.fullscreen .chess-win-grip { display: none; }
+.chess-window.fullscreen .chess-win-body {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 360px);
+  grid-template-rows: auto auto auto 1fr;
+  grid-template-areas:
+    "board status"
+    "board offer"
+    "board controls"
+    "board moves";
+  gap: 12px 18px;
+  padding: 14px 18px 18px;
+  overflow: hidden;
+  align-items: start;
+}
+.chess-window.fullscreen .chess-board-wrap {
+  grid-area: board;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, calc(100dvh - 110px));
+  max-width: none;
+  margin: 0;
+}
+.chess-window.fullscreen .chess-status { grid-area: status; margin: 0; font-size: 15px; }
+.chess-window.fullscreen .chess-draw-offer { grid-area: offer; margin: 0; }
+.chess-window.fullscreen .chess-controls { grid-area: controls; margin: 0; justify-content: flex-start; }
+.chess-window.fullscreen .chess-controls .btn { padding: 10px 16px; font-size: 14px; }
+.chess-window.fullscreen .chess-moves { grid-area: moves; max-height: 36vh; min-height: 70px; align-self: start; font-size: 13.5px; padding: 10px 12px; }
+@media (max-width: 760px) {
+  .chess-window.fullscreen .chess-win-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow-y: auto;
+    gap: 8px;
+    padding: 10px 12px 14px;
+  }
+  .chess-window.fullscreen .chess-board-wrap {
+    width: min(100%, calc(100vw - 24px));
+    max-width: 100%;
+    align-self: center;
+  }
+  .chess-window.fullscreen .chess-moves { max-height: 22vh; }
+}
