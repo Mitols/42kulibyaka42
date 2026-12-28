@@ -217,7 +217,6 @@
     chessOpenWindow: $('chess-open-window'),
     chessBotLevel: $('chess-bot-level'),
     chessBotColor: $('chess-bot-color'),
-    chessBotNote: $('chess-bot-note'),
     chessBotStart: $('chess-bot-start'),
     chessFriends: $('chess-friends'),
     chessInvites: $('chess-invites'),
@@ -7068,18 +7067,6 @@ const LS_RING = 'kulebaka_ring';
     renderChessIfOpen();
   }
 
-  const CHESS_BOT_COLOR_HINTS = {
-    w: 'Вы играете белыми, бот — чёрными.',
-    b: 'Вы играете чёрными (доска перевёрнута), бот — белыми и ходит первым.',
-    random: 'Цвет выберется случайно при старте партии.',
-  };
-
-  function updateChessBotNote() {
-    if (!els.chessBotNote) return;
-    const hint = CHESS_BOT_COLOR_HINTS[state.chessBotColor] || CHESS_BOT_COLOR_HINTS.w;
-    els.chessBotNote.textContent = `${hint} «Сложный» думает дольше, но играет сильнее.`;
-  }
-
   function pickChessBotColor() {
     const pref = state.chessBotColor;
     if (pref === 'b') return 'b';
@@ -7099,7 +7086,6 @@ const LS_RING = 'kulebaka_ring';
         b.classList.toggle('active', b.dataset.color === state.chessBotColor);
       });
     }
-    updateChessBotNote();
     renderChessSetup();
   }
 
@@ -8100,7 +8086,6 @@ const LS_RING = 'kulebaka_ring';
         state.chessBotColor = c;
         try { localStorage.setItem('kulebaka_chess_color', c); } catch (e) { /* ok */ }
         els.chessBotColor.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.color === c));
-        updateChessBotNote();
       });
     });
   }
