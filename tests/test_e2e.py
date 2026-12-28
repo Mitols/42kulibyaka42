@@ -314,6 +314,12 @@ def main():
 
         # --- групповой ГОЛОСОВОЙ звонок: Алина + Борис + Лена (без микрофона!) ---
         a.page.click("#btn-call")
+        # выбираем, кому именно звонить: открывается окно со списком участников группы
+        expect(a.page.locator("#call-pick-modal")).to_be_visible(timeout=3000)
+        expect(a.page.locator("#call-pick-title")).to_contain_text("Голосовой звонок")
+        a.page.click("#call-pick-all")
+        a.page.click("#call-pick-start")
+        expect(a.page.locator("#call-pick-modal")).to_be_hidden()
         for u in (b, listener):
             expect(u.page.locator("#incoming")).to_be_visible(timeout=5000)
             expect(u.page.locator("#incoming-type")).to_contain_text("Групповой звонок")
@@ -368,7 +374,8 @@ def main():
         a.page.click("#btn-gmute")
         assert "off" not in (a.page.locator("#btn-gmute").get_attribute("class") or "")
 
-        # выходим: Алина выходит, у остальных её плитка исчезает; Борис выходит, Лена одна -> звонок закрыт
+        # выходим: Алина выходит, у остальных её плитка исчезает; Борис выходит — Лена осталась одна,
+        # звонок при этом продолжается (она может ждать остальных), и выходит сама
         a.page.click("#btn-ghangup")
         expect(a.page.locator("#group-call")).to_be_hidden(timeout=5000)
         for u in (b, listener):
@@ -378,9 +385,16 @@ def main():
                 timeout=8000,
             )
             expect(u.page.locator("#group-call")).to_be_visible()
+        # Алина видит в чате баннер идущего звонка и может вернуться в него
+        expect(a.page.locator("#call-banner")).to_be_visible(timeout=5000)
+        expect(a.page.locator("#call-banner-join")).to_be_visible()
         b.page.click("#btn-ghangup")
         expect(b.page.locator("#group-call")).to_be_hidden(timeout=5000)
-        expect(listener.page.locator("#group-call")).to_be_hidden(timeout=8000)
+        expect(listener.page.locator("#group-call")).to_be_visible()
+        listener.page.click("#btn-ghangup")
+        expect(listener.page.locator("#group-call")).to_be_hidden(timeout=5000)
+        for u in (a, b, listener):
+            expect(u.page.locator("#call-banner")).to_be_hidden(timeout=8000)
         log("групповой голосовой звонок с участником без микрофона работает, выходы обработаны")
 
         # --- ЛИЧНЫЙ ВИДЕОЗВОНОК: Алина (с камерой) звонит Лене (без камеры/микрофона) ---

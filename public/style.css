@@ -3809,3 +3809,71 @@ body.has-wallpaper[data-theme="sepia"] .bg-shade {
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
 }
 .slot-admin-btn.bell img { width: 44px; height: 44px; }
+
+/* --- баннер активного группового звонка в чате --- */
+.call-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: linear-gradient(90deg, rgba(63, 163, 77, 0.24), rgba(63, 163, 77, 0.08));
+  border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+  color: var(--tg-text, #e9effc);
+  font-size: 13.5px;
+  flex: 0 0 auto;
+}
+.call-banner[hidden] { display: none !important; }
+.call-banner-ico { display: inline-flex; color: #5ad46f; flex: 0 0 auto; }
+.call-banner-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-banner-actions { display: flex; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
+.call-banner-btn { padding: 6px 12px !important; font-size: 13px !important; border-radius: 9px !important; }
+.call-banner-leave { background: rgba(229, 72, 77, 0.18) !important; color: #ff9a9d !important; }
+
+/* --- выбор кому звонить / кого добавить в звонок --- */
+#call-pick-modal { z-index: 90; } /* поверх экрана звонка */
+.call-pick-tools { display: flex; gap: 14px; margin: 2px 2px 4px; }
+.link-btn { background: none; border: none; padding: 0; color: var(--accent, #3390ec); font-size: 13px; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+
+/* --- контекстное меню звука участника (только для себя) --- */
+.call-vol-menu {
+  position: fixed;
+  z-index: 170;
+  width: 250px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--tg-modal, #17212b);
+  color: var(--tg-text, #e9effc);
+  border: 1px solid var(--tg-line, rgba(255, 255, 255, 0.1));
+  box-shadow: var(--tg-shadow, 0 18px 50px rgba(0, 0, 0, 0.45));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.call-vol-menu[hidden] { display: none !important; }
+.call-vol-head { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-vol-row { display: flex; align-items: center; gap: 8px; }
+.call-vol-step { width: 28px; height: 28px; border-radius: 8px; border: none; background: var(--tg-hover, rgba(255, 255, 255, 0.08)); color: inherit; font-size: 16px; cursor: pointer; line-height: 1; flex: 0 0 auto; }
+.call-vol-step:hover { background: rgba(255, 255, 255, 0.16); }
+.call-vol-menu input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent, #3390ec); }
+.call-vol-value { text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.call-vol-actions { display: flex; gap: 8px; }
+.call-vol-btn { flex: 1 1 auto; padding: 6px 10px; border-radius: 9px; border: none; background: var(--tg-hover, rgba(255, 255, 255, 0.08)); color: inherit; font-size: 12.5px; cursor: pointer; }
+.call-vol-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.call-vol-note { font-size: 11.5px; color: var(--tg-text-2, #9aa7b8); text-align: center; }
+
+/* индикатор изменённой громкости участника на плитке */
+.tile-vol {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffd66b;
+  font-size: 11.5px;
+  font-weight: 600;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}

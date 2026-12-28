@@ -114,6 +114,28 @@
     btnGFullscreen: $('btn-gfullscreen'),
     btnGHangup: $('btn-ghangup'),
     btnGMinimize: $('btn-gminimize'),
+    btnGAdd: $('btn-gadd'),
+    callBanner: $('call-banner'),
+    callBannerText: $('call-banner-text'),
+    callBannerJoin: $('call-banner-join'),
+    callBannerLeave: $('call-banner-leave'),
+    callBannerRestore: $('call-banner-restore'),
+    callPickModal: $('call-pick-modal'),
+    callPickTitle: $('call-pick-title'),
+    callPickHint: $('call-pick-hint'),
+    callPickMembers: $('call-pick-members'),
+    callPickAll: $('call-pick-all'),
+    callPickNone: $('call-pick-none'),
+    callPickClose: $('call-pick-close'),
+    callPickCancel: $('call-pick-cancel'),
+    callPickStart: $('call-pick-start'),
+    callVolMenu: $('call-vol-menu'),
+    callVolTitle: $('call-vol-title'),
+    callVolRange: $('call-vol-range'),
+    callVolValue: $('call-vol-value'),
+    callVolReset: $('call-vol-reset'),
+    callVolMinus: $('call-vol-minus'),
+    callVolPlus: $('call-vol-plus'),
     btnSettings: $('btn-settings'),
     meRow: $('me-row'),
     peerOpenProfile: $('peer-open-profile'),
@@ -293,8 +315,9 @@
   const LS_BADGE = 'kulebaka_badge_title';
   const LS_VOL_NOTIFY = 'kulebaka_vol_notify';
   const LS_VOL_CALL = 'kulebaka_vol_call';
-  const LS_VOL_WHEEL = 'kulebaka_vol_wheel';
-  const LS_RING = 'kulebaka_ring';
+const LS_VOL_WHEEL = 'kulebaka_vol_wheel';
+const LS_CALL_USER_VOL = 'kulebaka_call_user_volumes';
+const LS_RING = 'kulebaka_ring';
 
   const state = {
     ws: null,
@@ -363,6 +386,12 @@
     addTargetGroupId: null,
     call: null,
     groupCall: null,
+    groupCalls: new Map(), // groupId -> [{ callId, media, joined: [], invited: [], from, startedAt }] — активные звонки группы
+    callPick: null, // { mode: 'start' | 'invite', media, groupId }
+    callUserVolumes: new Map(), // имя собеседника -> громкость 0..200 (только для себя)
+    callVolTarget: null,
+    audioCtx: null,
+    remoteAudioGain: null,
     incoming: null,
     typing: null, // { key, name }
     typingTimer: null,
@@ -1776,8 +1805,22 @@
       case 'group-call-ended':
         onGroupCallEnded(msg);
         break;
+      case 'group-call-state':
+        onGroupCallState(msg);
+        break;
+      case 'group-call-list':
+        onGroupCallList(msg);
+        break;
+      case 'group-call-invite-ok':
+        onGroupCallInviteOk(msg);
+        break;
       case 'group_call_error':
-        showToast('Не удалось войти в звонок');
+        if (msg.error === 'no_call' && state.groupCall && state.groupCall.callId === msg.callId) {
+          showToast('Звонок уже завершён');
+          groupLeaveCall(false);
+        } else if (msg.error !== 'no_call') {
+          showToast('Не удалось войти в звонок');
+        }
         break;
       case 'chess_game':
         onChessGame(msg);
@@ -1850,6 +1893,7 @@
     localStorage.setItem(LS_TOKEN, msg.token);
     state.users = new Map((msg.users || []).map((u) => [u.name, u]));
     state.groups = new Map((msg.groups || []).map((g) => [g.id, g]));
+    state.groupCalls = new Map();
     state.meProfile = msg.profile
       ? { name: msg.profile.name || msg.me, username: msg.profile.username || '', email: msg.profile.email || msg.email || '', bio: msg.profile.bio || '', avatar: msg.profile.avatar || '' }
       : { name: msg.me, username: '', email: msg.email || '', bio: '', avatar: '' };
@@ -2362,7 +2406,10 @@
     const subEl = document.createElement('div');
     subEl.className = 'user-sub';
     const n = g.members.length;
-    subEl.textContent = `${n} ${plural(n, 'участник', 'участника', 'участников')} · группа`;
+    const call = activeGroupCall(g.id);
+    subEl.textContent = call
+      ? `📞 Идёт звонок (${call.joined.length}) · ${n} ${plural(n, 'участник', 'участника', 'участников')}`
+      : `${n} ${plural(n, 'участник', 'участника', 'участников')} · группа`;
     meta.append(nameEl, subEl);
     item.appendChild(meta);
 
@@ -2406,19 +2453,25 @@
     renderMessages();
     renderUsers();
     updateBlockUi();
-    if (peer.type === 'group') wsSend({ type: 'history', groupId: peer.id });
-    else wsSend({ type: 'history', with: peer.name });
+    if (peer.type === 'group') {
+      wsSend({ type: 'history', groupId: peer.id });
+      wsSend({ type: 'group-call-list', groupId: peer.id });
+    } else wsSend({ type: 'history', with: peer.name });
+    renderCallBanner();
     if (window.matchMedia('(min-width: 761px)').matches) setTimeout(() => els.input.focus(), 0);
   }
 
   function closeChat() {
     closeMessageMenu();
+    closeCallVolMenu();
+    closeCallPicker();
     cancelRecordings();
     if (state.editing) cancelEditMessage(false);
     state.peer = null;
     els.app.classList.remove('chat-open');
     els.chatView.hidden = true;
     els.chatEmpty.hidden = false;
+    renderCallBanner();
     renderUsers();
   }
   els.btnBack.addEventListener('click', closeChat);
@@ -3930,6 +3983,7 @@
     if (els.btnRestoreCall) els.btnRestoreCall.hidden = !state.callMinimized;
     if (els.btnRestoreGroup) els.btnRestoreGroup.hidden = !state.callMinimized;
     if (state.callMinimized) closeMessageMenu();
+    renderCallBanner();
   }
 
   if (els.btnMinimize) els.btnMinimize.addEventListener('click', (e) => { e.stopPropagation(); setCallMinimized(true); });
@@ -4008,6 +4062,7 @@
       setPersonalRemoteView(call);
       els.remoteVideo.muted = state.speakerOff;
       els.remoteVideo.play().catch(() => {});
+      ensureRemoteVideoGain(call.peer);
     };
 
     const onPcState = () => {
@@ -4220,6 +4275,7 @@
     els.btnCam.title = 'Выключить камеру';
     if (hasLocalVideo) els.localVideo.play().catch(() => {});
     updateCallHint(call);
+    ensureRemoteVideoGain(call.peer);
     applySpeakerState();
     setCallStatus(call);
     clearInterval(call.timerInt);
@@ -4290,7 +4346,13 @@
       const g = state.groups.get(state.peer.id);
       if (!g) return;
       if (!g.members.some((m) => m !== state.me)) { showToast('В группе пока некому звонить'); return; }
-      await startGroupCall(media);
+      const active = activeGroupCall(g.id);
+      if (active) {
+        // В группе уже идёт звонок — присоединяемся к нему, а не создаём второй
+        await joinOngoingGroupCall(g.id);
+        return;
+      }
+      openCallPicker({ mode: 'start', media, groupId: g.id });
       return;
     }
     const peer = state.peer.name;
@@ -4696,7 +4758,19 @@
     chip.className = 'tile-chip';
     chip.textContent = 'подключение…';
 
-    el.append(video, ph, label, chip);
+    const volBadge = document.createElement('div');
+    volBadge.className = 'tile-vol';
+    volBadge.hidden = true;
+
+    el.append(video, ph, label, chip, volBadge);
+    if (user !== state.me) {
+      el.title = 'Правая кнопка мыши — настроить звук этого участника (только для себя)';
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openCallVolMenu(user, e.clientX, e.clientY);
+      });
+    }
     return el;
   }
 
@@ -4706,8 +4780,14 @@
     const ph = el.querySelector('.tile-placeholder');
     const label = el.querySelector('.tile-label');
     const chip = el.querySelector('.tile-chip');
+    const volBadge = el.querySelector('.tile-vol');
 
     label.textContent = isMe ? `${t.user} (вы${t.listener ? ', слушатель' : ''})` : t.user;
+    if (volBadge) {
+      const vol = isMe ? 100 : getUserVolume(t.user);
+      volBadge.hidden = vol === 100;
+      volBadge.textContent = vol === 0 ? '🔇 выкл' : '🔊 ' + vol + '%';
+    }
 
     if (t.stream) {
       if (video.srcObject !== t.stream) video.srcObject = t.stream;
@@ -4802,8 +4882,13 @@
     const gc = state.groupCall;
     if (!gc) return;
     state.groupCall = null;
-    if (sendSignal) wsSend({ type: 'group-call-leave', groupId: gc.groupId, callId: gc.callId });
+    if (sendSignal) {
+      removeGroupCallEntry(gc.groupId, gc.callId);
+      wsSend({ type: 'group-call-leave', groupId: gc.groupId, callId: gc.callId });
+    }
     stopGroupCallMedia(gc);
+    closeCallVolMenu();
+    renderCallBanner();
   }
 
   function closeGroupPeer(gc, peer) {
@@ -4847,6 +4932,7 @@
     ps.audioEl.muted = state.speakerOff;
     ps.streamEl.muted = true;
     document.body.appendChild(ps.audioEl);
+    attachAudioGain(ps.audioEl, ps, peer);
 
     pc.onicecandidate = (e) => {
       if (e.candidate) {
@@ -4877,6 +4963,7 @@
       ps.audioEl.srcObject = stream;
       ps.streamEl.srcObject = stream;
       ps.audioEl.play().catch(() => {});
+      applyUserVolume(peer, ps);
       const tile = gc.tiles.get(peer);
       if (tile) {
         tile.stream = (ps.screenActive && ps.screenStream) ? ps.screenStream : stream;
@@ -4951,8 +5038,8 @@
     for (const c of queued) ps.pc.addIceCandidate(c).catch(() => {});
   }
 
-  async function startGroupCall(media) {
-    const g = state.groups.get(state.peer.id);
+  async function startGroupCall(media, invited, groupId) {
+    const g = state.groups.get(groupId || (state.peer && state.peer.type === 'group' ? state.peer.id : null));
     if (!g) return;
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) { showToast('Нет соединения с сервером'); return; }
     const mediaInfo = await acquireLocalMedia(media);
@@ -4990,11 +5077,14 @@
     state.groupCall = gc;
     showGroupCallScreen(gc);
 
-    if (!wsSend({ type: 'group-call-start', groupId: g.id, callId, media })) {
+    const payload = { type: 'group-call-start', groupId: g.id, callId, media };
+    if (Array.isArray(invited)) payload.invite = invited;
+    if (!wsSend(payload)) {
       state.groupCall = null;
       stopGroupCallMedia(gc);
       showToast('Нет соединения с сервером');
     }
+    renderCallBanner();
   }
 
   function onGroupCallStartOk(msg) {
@@ -5007,6 +5097,22 @@
   function onGroupCallInvite(msg) {
     const g = state.groups.get(msg.groupId);
     if (!g) return;
+    if (state.groupCall && state.groupCall.callId === msg.callId) return;
+    const gid = msg.groupId;
+    const media0 = msg.media === 'video' ? 'video' : 'audio';
+    const prev = (state.groupCalls.get(gid) || []).filter((c) => c.callId !== msg.callId);
+    prev.push({
+      callId: msg.callId,
+      groupId: gid,
+      media: media0,
+      joined: Array.isArray(msg.members) && msg.members.length ? msg.members : (msg.from ? [msg.from] : []),
+      invited: [],
+      from: msg.from,
+      startedAt: Date.now(),
+    });
+    state.groupCalls.set(gid, prev);
+    if (state.peer && state.peer.type === 'group' && state.peer.id === gid) renderCallBanner();
+    renderUsers();
     if (state.call || state.groupCall) {
       wsSend({ type: 'group-call-leave', groupId: msg.groupId, callId: msg.callId });
       return;
@@ -5035,18 +5141,20 @@
   }
 
   async function joinGroupCall(inc) {
-    const mediaInfo = await acquireLocalMedia(inc.media);
+    const media = inc.media === 'video' ? 'video' : 'audio';
+    const mediaInfo = await acquireLocalMedia(media);
     if (state.groupCall || state.call) {
       stopStream(mediaInfo.stream);
       wsSend({ type: 'group-call-leave', groupId: inc.groupId, callId: inc.callId });
       return;
     }
+    if (state.incoming && state.incoming.isGroup && state.incoming.callId === inc.callId) hideIncoming(false);
     const g = state.groups.get(inc.groupId);
     const gc = {
       callId: inc.callId,
       groupId: inc.groupId,
       groupName: g ? g.name : inc.groupName || 'Группа',
-      media: inc.media,
+      media,
       localStream: mediaInfo.stream,
       hasAudio: mediaInfo.hasAudio,
       hasVideo: mediaInfo.hasVideo,
@@ -5068,7 +5176,29 @@
     };
     state.groupCall = gc;
     showGroupCallScreen(gc);
-    wsSend({ type: 'group-call-join', groupId: inc.groupId, callId: inc.callId, media: inc.media });
+    wsSend({ type: 'group-call-join', groupId: inc.groupId, callId: inc.callId, media });
+    renderCallBanner();
+  }
+
+  async function joinOngoingGroupCall(groupId) {
+    if (state.call || state.groupCall) { showToast('Вы уже в звонке'); return; }
+    const g = state.groups.get(groupId);
+    if (!g) return;
+    const call = activeGroupCall(groupId);
+    if (!call) {
+      showToast('Звонок уже завершён');
+      renderCallBanner();
+      return;
+    }
+    await joinGroupCall({
+      isGroup: true,
+      groupId,
+      groupName: g.name,
+      callId: call.callId,
+      from: call.from,
+      media: call.media || 'audio',
+      members: call.joined || [],
+    });
   }
 
   function onGroupCallJoined(msg) {
@@ -5093,6 +5223,7 @@
       }
     }
     renderGroupGrid(gc);
+    renderCallBanner();
     // Ответить на предложения, пришедшие до входа
     for (const offer of gc.pendingOffers.splice(0)) handleGroupOffer(gc, offer);
   }
@@ -5112,6 +5243,7 @@
     gc.tiles.set(peer, { user: peer, status: 'connecting', stream: null, audio: false, video: false });
     if (!gc.order.includes(peer)) gc.order.push(peer);
     renderGroupGrid(gc);
+    renderCallBanner();
   }
 
   function onGroupCallMemberLeft(msg) {
@@ -5125,10 +5257,8 @@
     gc.tiles.delete(peer);
     closeGroupPeer(gc, peer);
     renderGroupGrid(gc);
-    if (groupCallMembers(gc).length <= 1) {
-      showToast('Все вышли из звонка');
-      groupLeaveCall(false);
-    }
+    renderCallBanner();
+    if (groupCallMembers(gc).length <= 1) showToast('Все остальные вышли из звонка — вы в звонке один');
   }
 
   function onGroupCallEnded(msg) {
@@ -5140,6 +5270,215 @@
     if (state.incoming && state.incoming.isGroup && state.incoming.callId === msg.callId) {
       hideIncoming(true);
     }
+    if (msg.groupId && msg.callId) removeGroupCallEntry(msg.groupId, msg.callId);
+    if (state.peer && state.peer.type === 'group' && state.peer.id === msg.groupId) renderCallBanner();
+    renderUsers();
+  }
+
+  // ---- активные звонки группы: кто в звонке, кого пригласили — для баннера «Присоединиться» и списка чатов ----
+
+  function activeGroupCall(gid) {
+    const list = state.groupCalls.get(gid);
+    if (!list || !list.length) return null;
+    let best = list[0];
+    for (const c of list) if ((c.startedAt || 0) >= (best.startedAt || 0)) best = c;
+    return best;
+  }
+
+  function removeGroupCallEntry(gid, callId) {
+    const list = (state.groupCalls.get(gid) || []).filter((c) => c.callId !== callId);
+    if (list.length) state.groupCalls.set(gid, list);
+    else state.groupCalls.delete(gid);
+  }
+
+  function onGroupCallState(msg) {
+    if (!msg || !msg.groupId || !msg.callId) return;
+    const gid = msg.groupId;
+    const list = (state.groupCalls.get(gid) || []).filter((c) => c.callId !== msg.callId);
+    if (Array.isArray(msg.joined) && msg.joined.length) {
+      list.push({
+        callId: msg.callId,
+        groupId: gid,
+        media: msg.media === 'video' ? 'video' : 'audio',
+        joined: msg.joined.slice(),
+        invited: Array.isArray(msg.invited) ? msg.invited.slice() : [],
+        from: msg.from,
+        startedAt: msg.startedAt || 0,
+      });
+    }
+    if (list.length) state.groupCalls.set(gid, list);
+    else state.groupCalls.delete(gid);
+    if (state.peer && state.peer.type === 'group' && state.peer.id === gid) renderCallBanner();
+    renderUsers();
+  }
+
+  function onGroupCallList(msg) {
+    if (!msg || !msg.groupId) return;
+    const gid = msg.groupId;
+    const list = (msg.calls || [])
+      .filter((c) => c && c.callId && Array.isArray(c.joined) && c.joined.length)
+      .map((c) => ({
+        callId: c.callId,
+        groupId: gid,
+        media: c.media === 'video' ? 'video' : 'audio',
+        joined: c.joined.slice(),
+        invited: Array.isArray(c.invited) ? c.invited.slice() : [],
+        from: c.from,
+        startedAt: c.startedAt || 0,
+      }));
+    if (list.length) state.groupCalls.set(gid, list);
+    else state.groupCalls.delete(gid);
+    if (state.peer && state.peer.type === 'group' && state.peer.id === gid) renderCallBanner();
+    renderUsers();
+  }
+
+  function onGroupCallInviteOk(msg) {
+    const names = Array.isArray(msg.invited) ? msg.invited : [];
+    if (names.length) showToast(`Приглашены в звонок: ${names.join(', ')}`);
+    else showToast('Все выбранные уже в звонке или приглашены');
+  }
+
+  function renderCallBanner() {
+    const bar = els.callBanner;
+    if (!bar) return;
+    const peer = state.peer;
+    if (!peer || peer.type !== 'group') { bar.hidden = true; return; }
+    const call = activeGroupCall(peer.id);
+    if (!call) { bar.hidden = true; return; }
+    const g = state.groups.get(peer.id);
+    if (!g) { bar.hidden = true; return; }
+    const gc = state.groupCall;
+    const inThis = !!(gc && gc.callId === call.callId);
+    const busyOther = !!state.call || (!!gc && !inThis);
+    let joined = call.joined || [];
+    if (inThis) joined = groupCallMembers(gc);
+    const total = joined.length;
+    const others = joined.filter((n) => n !== state.me);
+    const word = plural(total, 'участник', 'участника', 'участников');
+    let text;
+    if (inThis) {
+      text = `Вы в звонке · ${total} ${word}${others.length ? ': ' + others.join(', ') : ''}`;
+    } else if (busyOther) {
+      text = `Идёт звонок (${total} ${word}) — вы сейчас в другом звонке`;
+    } else {
+      text = `Идёт групповой звонок · ${total} ${word}${others.length ? ': ' + others.join(', ') : ''}`;
+    }
+    els.callBannerText.textContent = text;
+    if (els.callBannerJoin) {
+      els.callBannerJoin.hidden = inThis || busyOther;
+      els.callBannerJoin.disabled = inThis || busyOther;
+    }
+    if (els.callBannerLeave) els.callBannerLeave.hidden = !inThis;
+    if (els.callBannerRestore) els.callBannerRestore.hidden = !(inThis && state.callMinimized);
+    bar.hidden = false;
+  }
+
+  if (els.callBannerJoin) {
+    els.callBannerJoin.addEventListener('click', () => {
+      if (state.peer && state.peer.type === 'group') joinOngoingGroupCall(state.peer.id);
+    });
+  }
+  if (els.callBannerLeave) els.callBannerLeave.addEventListener('click', () => groupLeaveCall(true));
+  if (els.callBannerRestore) els.callBannerRestore.addEventListener('click', () => setCallMinimized(false));
+
+  // ---- окно выбора: кому звонить в группе / кого добавить в идущий звонок ----
+
+  function closeCallPicker() {
+    if (els.callPickModal) els.callPickModal.hidden = true;
+    state.callPick = null;
+  }
+
+  function openCallPicker(opts) {
+    if (!els.callPickModal || !els.callPickMembers) return;
+    const o = opts || {};
+    const mode = o.mode === 'invite' ? 'invite' : 'start';
+    const groupId = o.groupId || (state.peer && state.peer.type === 'group' ? state.peer.id : null);
+    const g = state.groups.get(groupId);
+    if (!g) return;
+    const gc = state.groupCall;
+    if (mode === 'invite' && (!gc || gc.groupId !== groupId)) return;
+    const inCallSet = mode === 'invite' ? new Set(groupCallMembers(gc)) : new Set([state.me]);
+    let invitedSet = new Set();
+    if (mode === 'invite') {
+      const list = state.groupCalls.get(groupId) || [];
+      const entry = list.find((c) => c.callId === gc.callId);
+      if (entry) invitedSet = new Set(entry.invited || []);
+    }
+    const candidates = g.members
+      .filter((m) => m !== state.me && !inCallSet.has(m) && !invitedSet.has(m))
+      .map((m) => state.users.get(m) || { name: m, online: false })
+      .sort((a, b) => (Number(!!b.online) - Number(!!a.online)) || a.name.localeCompare(b.name, 'ru'));
+    if (!candidates.length) {
+      showToast(mode === 'invite' ? 'Все участники группы уже в звонке или приглашены' : 'В группе пока некому звонить');
+      return;
+    }
+    state.callPick = { mode, media: o.media === 'video' ? 'video' : 'audio', groupId };
+    if (mode === 'invite') {
+      els.callPickTitle.textContent = 'Добавить в звонок';
+      els.callPickHint.textContent = 'Кого добавить в идущий звонок';
+      els.callPickStart.textContent = 'Добавить';
+    } else {
+      els.callPickTitle.textContent = state.callPick.media === 'video' ? 'Видеозвонок в группу' : 'Голосовой звонок в группу';
+      els.callPickHint.textContent = 'Кому звонить';
+      els.callPickStart.textContent = 'Позвонить';
+    }
+    els.callPickMembers.textContent = '';
+    for (const u of candidates) {
+      const label = document.createElement('label');
+      label.className = 'pick-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = u.name;
+      cb.className = 'pick-checkbox';
+      cb.checked = mode === 'start' && !!u.online;
+      const av = makeAvatar(u.name, !!u.online);
+      av.style.width = '34px';
+      av.style.height = '34px';
+      av.style.fontSize = '14px';
+      const name = document.createElement('span');
+      name.className = 'pick-name';
+      setUserName(name, u.name);
+      const status = document.createElement('span');
+      status.className = 'pick-status' + (u.online ? ' online' : '');
+      status.textContent = u.online ? 'в сети' : userStatusText(u);
+      label.append(cb, av, name, status);
+      els.callPickMembers.appendChild(label);
+    }
+    els.callPickModal.hidden = false;
+  }
+
+  function submitCallPicker() {
+    const pick = state.callPick;
+    if (!pick || !els.callPickModal || els.callPickModal.hidden) return;
+    const selected = [...els.callPickMembers.querySelectorAll('.pick-checkbox:checked')].map((cb) => cb.value);
+    if (!selected.length) {
+      showToast(pick.mode === 'invite' ? 'Выберите, кого добавить' : 'Выберите, кому звонить');
+      return;
+    }
+    closeCallPicker();
+    if (pick.mode === 'invite') {
+      const gc = state.groupCall;
+      if (!gc || gc.groupId !== pick.groupId) return;
+      if (!wsSend({ type: 'group-call-invite', groupId: gc.groupId, callId: gc.callId, invite: selected })) {
+        showToast('Нет соединения с сервером');
+      }
+      return;
+    }
+    startGroupCall(pick.media, selected, pick.groupId);
+  }
+
+  if (els.callPickClose) els.callPickClose.addEventListener('click', closeCallPicker);
+  if (els.callPickCancel) els.callPickCancel.addEventListener('click', closeCallPicker);
+  if (els.callPickModal) els.callPickModal.addEventListener('click', (e) => { if (e.target === els.callPickModal) closeCallPicker(); });
+  if (els.callPickStart) els.callPickStart.addEventListener('click', submitCallPicker);
+  if (els.callPickAll) els.callPickAll.addEventListener('click', () => { els.callPickMembers.querySelectorAll('.pick-checkbox').forEach((cb) => { cb.checked = true; }); });
+  if (els.callPickNone) els.callPickNone.addEventListener('click', () => { els.callPickMembers.querySelectorAll('.pick-checkbox').forEach((cb) => { cb.checked = false; }); });
+  if (els.btnGAdd) {
+    els.btnGAdd.addEventListener('click', () => {
+      const gc = state.groupCall;
+      if (!gc) return;
+      openCallPicker({ mode: 'invite', media: gc.media, groupId: gc.groupId });
+    });
   }
 
   function handleGroupOffer(gc, msg) {
@@ -5387,13 +5726,179 @@
   }
 
   window.addEventListener('beforeunload', () => {
-    if (state.groupCall) wsSend({ type: 'group-call-end', groupId: state.groupCall.groupId, callId: state.groupCall.callId });
+    if (state.groupCall) wsSend({ type: 'group-call-leave', groupId: state.groupCall.groupId, callId: state.groupCall.callId });
     if (state.call) wsSend({ type: 'call-end', to: state.call.peer, callId: state.call.id });
     if (state.incoming) {
       if (state.incoming.isGroup) wsSend({ type: 'group-call-leave', groupId: state.incoming.groupId, callId: state.incoming.callId });
       else wsSend({ type: 'call-decline', to: state.incoming.from, callId: state.incoming.callId });
     }
   });
+
+  // ------------------------------------------------------------------ Звук участников звонка (только для себя)
+
+  function loadCallUserVolumes() {
+    state.callUserVolumes = new Map();
+    try {
+      const raw = JSON.parse(localStorage.getItem(LS_CALL_USER_VOL) || '{}');
+      if (raw && typeof raw === 'object') {
+        for (const [name, v] of Object.entries(raw)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0 && n <= 200 && n !== 100) state.callUserVolumes.set(String(name), Math.round(n));
+        }
+      }
+    } catch (e) { /* битые данные — игнорируем */ }
+  }
+
+  function saveCallUserVolumes() {
+    const obj = {};
+    for (const [name, v] of state.callUserVolumes) obj[name] = v;
+    try { localStorage.setItem(LS_CALL_USER_VOL, JSON.stringify(obj)); } catch (e) { /* переполнено */ }
+  }
+
+  function getUserVolume(name) {
+    const v = state.callUserVolumes.get(name);
+    return Number.isFinite(v) ? v : 100;
+  }
+
+  function callAudioCtx() {
+    if (state.audioCtx) return state.audioCtx;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      state.audioCtx = new Ctx();
+    } catch (e) { state.audioCtx = null; }
+    return state.audioCtx;
+  }
+
+  function resumeCallAudio() {
+    const ctx = state.audioCtx;
+    if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* ok */ } }
+  }
+
+  // Вешает на аудио-элемент собеседника регулятор громкости (WebAudio GainNode, чтобы можно было и громче 100%)
+  function attachAudioGain(mediaEl, holder, key) {
+    if (!mediaEl || !holder) return;
+    holder.volumeEl = mediaEl;
+    if (!holder.gainNode) {
+      const ctx = callAudioCtx();
+      if (ctx) {
+        try {
+          const src = ctx.createMediaElementSource(mediaEl);
+          const gain = ctx.createGain();
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          holder.gainNode = gain;
+        } catch (e) { holder.gainNode = null; }
+      }
+    }
+    resumeCallAudio();
+    applyUserVolume(key, holder);
+  }
+
+  function applyUserVolume(name, holder) {
+    if (!holder) return;
+    const mult = Math.max(0, Math.min(200, getUserVolume(name))) / 100;
+    if (holder.gainNode) {
+      try { holder.gainNode.gain.value = mult; } catch (e) { /* ok */ }
+      if (holder.volumeEl) { try { holder.volumeEl.volume = 1; } catch (e) { /* ok */ } }
+    } else if (holder.volumeEl) {
+      try { holder.volumeEl.volume = Math.max(0, Math.min(1, mult)); } catch (e) { /* ok */ }
+    }
+  }
+
+  function ensureRemoteVideoGain(peer) {
+    if (!state.call || !peer) return;
+    if (!state.call.audioGainHolder) state.call.audioGainHolder = {};
+    attachAudioGain(els.remoteVideo, state.call.audioGainHolder, peer);
+    resumeCallAudio();
+  }
+
+  function refreshTileVolBadges(name) {
+    const grid = els.groupGrid;
+    if (!grid) return;
+    for (const el of [...grid.children]) {
+      if (!el.dataset || el.dataset.user !== name) continue;
+      const badge = el.querySelector('.tile-vol');
+      if (!badge) continue;
+      const vol = getUserVolume(name);
+      badge.hidden = vol === 100;
+      badge.textContent = vol === 0 ? '🔇 выкл' : '🔊 ' + vol + '%';
+    }
+  }
+
+  function applyUserVolumeEverywhere(name) {
+    const gc = state.groupCall;
+    if (gc) {
+      for (const ps of gc.peers.values()) if (ps.peer === name) applyUserVolume(name, ps);
+    }
+    const call = state.call;
+    if (call && call.peer === name) ensureRemoteVideoGain(name);
+    refreshTileVolBadges(name);
+  }
+
+  function setUserVolume(name, pct) {
+    if (!name) return;
+    const p = Math.max(0, Math.min(200, Math.round(Number(pct))));
+    const val = Number.isFinite(p) ? p : 100;
+    if (val === 100) state.callUserVolumes.delete(name);
+    else state.callUserVolumes.set(name, val);
+    saveCallUserVolumes();
+    applyUserVolumeEverywhere(name);
+    updateCallVolMenuUi();
+  }
+
+  function updateCallVolMenuUi() {
+    const name = state.callVolTarget;
+    if (!name || !els.callVolRange) return;
+    const v = getUserVolume(name);
+    if (document.activeElement !== els.callVolRange) els.callVolRange.value = String(v);
+    if (els.callVolValue) els.callVolValue.textContent = v === 0 ? '0% (выкл)' : v + '%';
+  }
+
+  function closeCallVolMenu() {
+    if (els.callVolMenu) els.callVolMenu.hidden = true;
+    state.callVolTarget = null;
+  }
+
+  function openCallVolMenu(name, x, y) {
+    if (!els.callVolMenu || !name) return;
+    state.callVolTarget = name;
+    closeMessageMenu();
+    closeChatMenu();
+    closeCallPicker();
+    els.callVolTitle.textContent = 'Звук: ' + name;
+    els.callVolMenu.hidden = false;
+    updateCallVolMenuUi();
+    const mw = els.callVolMenu.offsetWidth || 250;
+    const mh = els.callVolMenu.offsetHeight || 160;
+    const left = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - mw - 8));
+    const top = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - mh - 8));
+    els.callVolMenu.style.left = left + 'px';
+    els.callVolMenu.style.top = top + 'px';
+  }
+
+  if (els.callVolRange) {
+    els.callVolRange.addEventListener('input', () => {
+      if (state.callVolTarget) setUserVolume(state.callVolTarget, els.callVolRange.value);
+    });
+  }
+  if (els.callVolReset) els.callVolReset.addEventListener('click', () => { if (state.callVolTarget) setUserVolume(state.callVolTarget, 100); });
+  if (els.callVolMinus) els.callVolMinus.addEventListener('click', () => { if (state.callVolTarget) setUserVolume(state.callVolTarget, getUserVolume(state.callVolTarget) - 10); });
+  if (els.callVolPlus) els.callVolPlus.addEventListener('click', () => { if (state.callVolTarget) setUserVolume(state.callVolTarget, getUserVolume(state.callVolTarget) + 10); });
+  document.addEventListener('pointerdown', (e) => {
+    if (!els.callVolMenu || els.callVolMenu.hidden) return;
+    if (e.target === els.callVolMenu || els.callVolMenu.contains(e.target)) return;
+    closeCallVolMenu();
+  }, true);
+  window.addEventListener('resize', () => closeCallVolMenu());
+  if (els.callScreen) {
+    els.callScreen.addEventListener('contextmenu', (e) => {
+      if (!state.call) return;
+      if (e.target.closest && e.target.closest('button')) return;
+      e.preventDefault();
+      openCallVolMenu(state.call.peer, e.clientX, e.clientY);
+    });
+  }
 
   // ------------------------------------------------------------------ Темы и оформление
   const ACCENTS = [
@@ -8822,6 +9327,8 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (els.callVolMenu && !els.callVolMenu.hidden) { closeCallVolMenu(); return; }
+    if (els.callPickModal && !els.callPickModal.hidden) { closeCallPicker(); return; }
     if (els.msgMenu && !els.msgMenu.hidden) { closeMessageMenu(); return; }
     if (els.chatMenu && !els.chatMenu.hidden) { closeChatMenu(); return; }
     if (els.forwardModal && !els.forwardModal.hidden) { closeForwardModal(); return; }
@@ -8841,6 +9348,7 @@
   // ------------------------------------------------------------------ Старт
 
   upgradeSettingsTabs();
+  loadCallUserVolumes();
   buildAccentRow();
   try {
     state.soundOn = localStorage.getItem(LS_SOUND) !== '0';

@@ -498,6 +498,54 @@ async def main():
         ended_c = await recv_until(vera, "group-call-ended", lambda m: m["callId"] == cid2)
         assert ended_b["groupId"] == gid and ended_c["groupId"] == gid
 
+        # --- звонок только выбранным участникам + вход/выход в идущий звонок в любое время ---
+        cid3 = "gcall-3"
+        await alice.send(json.dumps({"type": "group-call-start", "groupId": gid, "callId": cid3, "media": "audio", "invite": [B]}))
+        ok3 = await recv_until(alice, "group-call-start-ok", lambda m: m.get("callId") == cid3)
+        assert ok3["invited"] == [B], ok3
+        inv_b3 = await recv_until(bob, "group-call-started", lambda m: m.get("callId") == cid3)
+        assert inv_b3["from"] == A, inv_b3
+        # Вере не звонили, но она получает состояние звонка (кто в звонке, кого пригласили)
+        st_c = await recv_until(vera, "group-call-state", lambda m: m.get("callId") == cid3)
+        assert st_c["joined"] == [A] and st_c["invited"] == [B], st_c
+        # и может узнать про активный звонок запросом списка
+        await vera.send(json.dumps({"type": "group-call-list", "groupId": gid}))
+        lst = await recv_until(vera, "group-call-list")
+        assert any(c["callId"] == cid3 and c["joined"] == [A] and c["invited"] == [B] for c in lst["calls"]), lst
+        # Вера сама заходит в идущий звонок
+        await vera.send(json.dumps({"type": "group-call-join", "groupId": gid, "callId": cid3, "media": "audio"}))
+        jc3 = await recv_until(vera, "group-call-joined", lambda m: m.get("callId") == cid3)
+        assert sorted(jc3["members"]) == sorted([A, C]), jc3
+        await recv_until(alice, "group-call-member-joined", lambda m: m.get("callId") == cid3 and m["user"] == C)
+        # Вера выходит — звонок продолжается, Аня видит обновлённое состояние
+        await vera.send(json.dumps({"type": "group-call-leave", "groupId": gid, "callId": cid3}))
+        await recv_until(alice, "group-call-member-left", lambda m: m.get("callId") == cid3 and m["user"] == C)
+        st_a = await recv_until(alice, "group-call-state", lambda m: m.get("callId") == cid3 and m["joined"] == [A] and C not in m["invited"])
+        assert st_a["invited"] == [B], st_a
+        # Аня добавляет Веру в уже идущий звонок
+        await alice.send(json.dumps({"type": "group-call-invite", "groupId": gid, "callId": cid3, "invite": [C]}))
+        iok = await recv_until(alice, "group-call-invite-ok", lambda m: m.get("callId") == cid3)
+        assert iok["invited"] == [C], iok
+        inv_c3 = await recv_until(vera, "group-call-started", lambda m: m.get("callId") == cid3)
+        assert inv_c3["from"] == A and inv_c3["callId"] == cid3, inv_c3
+        # Снова добавить уже приглашённую Веру нельзя — список приглашённых не меняется
+        await alice.send(json.dumps({"type": "group-call-invite", "groupId": gid, "callId": cid3, "invite": [C]}))
+        iok2 = await recv_until(alice, "group-call-invite-ok", lambda m: m.get("callId") == cid3)
+        assert iok2["invited"] == [], iok2
+        # Аня завершает звонок — group-call-ended приходит всем участникам группы
+        await alice.send(json.dumps({"type": "group-call-end", "groupId": gid, "callId": cid3}))
+        for ws in (bob, vera):
+            e3 = await recv_until(ws, "group-call-ended", lambda m: m.get("callId") == cid3)
+            assert e3["groupId"] == gid, e3
+        # вход в несуществующий звонок — ошибка no_call
+        await bob.send(json.dumps({"type": "group-call-join", "groupId": gid, "callId": "no-such-call", "media": "audio"}))
+        err_b = await recv_until(bob, "group_call_error", lambda m: m.get("callId") == "no-such-call")
+        assert err_b["error"] == "no_call", err_b
+        # приглашать в несуществующий звонок нельзя
+        await bob.send(json.dumps({"type": "group-call-invite", "groupId": gid, "callId": "no-such-call", "invite": [C]}))
+        err_b2 = await recv_until(bob, "group_call_error", lambda m: m.get("callId") == "no-such-call")
+        assert err_b2["error"] == "no_call", err_b2
+
         # --- личный звонок (регрессия) ---
         await alice.send(json.dumps({"type": "call-offer", "to": B, "callId": "call-1", "media": "audio", "sdp": {"type": "offer", "sdp": "v=0"}}))
         off = await recv_until(bob, "call-offer")

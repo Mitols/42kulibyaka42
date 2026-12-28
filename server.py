@@ -979,6 +979,13 @@ def send_json_nowait(ws, data):
     asyncio.create_task(_send())
 
 
+def notify_user(name, payload):
+    """Отправляет сообщение пользователю, если он сейчас онлайн."""
+    ws_u = connections.get(name)
+    if ws_u is not None:
+        send_json_nowait(ws_u, payload)
+
+
 async def send_json(ws, data):
     try:
         await ws.send(json.dumps(data, ensure_ascii=False))
@@ -2048,70 +2055,176 @@ CALL_SIGNALS = {
     "group-call-join",
     "group-call-leave",
     "group-call-end",
+    "group-call-invite",
+    "group-call-list",
 }
+
+GROUP_CALL_KINDS = (
+    "group-call-start",
+    "group-call-join",
+    "group-call-leave",
+    "group-call-end",
+    "group-call-invite",
+    "group-call-list",
+)
+
+
+def group_call_state(call_id, rec, gid):
+    """Публичное состояние группового звонка (кто в звонке, кого пригласили)."""
+    return {
+        "type": "group-call-state",
+        "groupId": gid,
+        "callId": call_id,
+        "from": rec.get("from"),
+        "media": rec.get("media", "audio"),
+        "joined": sorted(rec["joined"]),
+        "invited": sorted(rec["invited"]),
+        "startedAt": rec.get("startedAt", 0),
+    }
+
+
+def broadcast_group_call_state(group, call_id, rec):
+    """Сообщает всем участникам группы, что звонок идёт и кто в нём — чтобы могли зайти/выйти."""
+    state_msg = group_call_state(call_id, rec, group["id"])
+    for member in group["members"]:
+        ws_m = connections.get(member)
+        if ws_m is not None:
+            send_json_nowait(ws_m, state_msg)
 
 
 async def handle_call(ws, me, msg):
     kind = msg.get("type")
 
-    if kind in ("group-call-start", "group-call-join", "group-call-leave", "group-call-end"):
+    if kind in GROUP_CALL_KINDS:
         group = resolve_group(msg.get("groupId"))
         call_id = msg.get("callId")
-        if group is None or not isinstance(call_id, str) or me not in group["members"]:
+        if group is None or me not in group["members"]:
             await send_json(ws, {"type": "group_call_error", "callId": call_id, "error": "not_member"})
             return
-        key = (group["id"], call_id)
         gid = group["id"]
-        rec = group_calls.setdefault(key, {"joined": set(), "invited": set(), "media": "audio"})
-        joined = rec["joined"]
-        invited = rec["invited"]
-        media = msg.get("media", rec.get("media", "audio"))
+
+        if kind == "group-call-list":
+            active = []
+            for (kg, kc), rec in group_calls.items():
+                if kg == gid:
+                    st = group_call_state(kc, rec, gid)
+                    st["type"] = "group-call-info"
+                    active.append(st)
+            await send_json(ws, {"type": "group-call-list", "groupId": gid, "calls": active})
+            return
+
+        if not isinstance(call_id, str):
+            await send_json(ws, {"type": "group_call_error", "callId": call_id, "error": "bad_call"})
+            return
+
+        key = (gid, call_id)
+        now_ms = int(time.time() * 1000)
 
         if kind == "group-call-start":
-            joined.add(me)
+            rec = group_calls.get(key)
+            if rec is None:
+                rec = {"joined": set(), "invited": set(), "media": "audio", "from": me, "startedAt": now_ms}
+                group_calls[key] = rec
+            joined = rec["joined"]
+            invited = rec["invited"]
+            media = msg.get("media", rec.get("media", "audio"))
             rec["media"] = media
-            invited.update(group["members"])
+            rec["from"] = me
+            if not rec.get("startedAt"):
+                rec["startedAt"] = now_ms
+            joined.add(me)
+            invited.discard(me)
+            invite = msg.get("invite")
+            if isinstance(invite, list):
+                # звоним только выбранным участникам группы
+                targets = {m for m in invite if isinstance(m, str) and m in group["members"] and m not in joined}
+            else:
+                # без списка приглашаем всю группу (как раньше)
+                targets = {m for m in group["members"] if m not in joined}
+            invited.update(targets)
             public = {"type": "group-call-started", "groupId": gid, "callId": call_id, "from": me,
                       "media": media, "members": sorted(joined)}
-            for member in group["members"]:
-                if member != me and member not in joined:
-                    send_json_nowait(connections.get(member), public)
+            for member in sorted(targets):
+                if member != me:
+                    notify_user(member, public)
             await send_json(ws, {"type": "group-call-start-ok", "groupId": gid, "callId": call_id,
-                                 "members": sorted(joined), "media": media})
+                                 "members": sorted(joined), "media": media, "invited": sorted(invited)})
+            broadcast_group_call_state(group, call_id, rec)
+            return
+
+        if kind == "group-call-invite":
+            rec = group_calls.get(key)
+            if rec is None or me not in rec["joined"]:
+                await send_json(ws, {"type": "group_call_error", "callId": call_id,
+                                     "error": "no_call" if rec is None else "not_in_call"})
+                return
+            joined = rec["joined"]
+            invited = rec["invited"]
+            names = msg.get("invite")
+            newly = []
+            if isinstance(names, list):
+                for m in names:
+                    if isinstance(m, str) and m in group["members"] and m not in joined and m not in invited:
+                        invited.add(m)
+                        newly.append(m)
+            public = {"type": "group-call-started", "groupId": gid, "callId": call_id, "from": me,
+                      "media": rec.get("media", "audio"), "members": sorted(joined)}
+            for m in newly:
+                notify_user(m, public)
+            await send_json(ws, {"type": "group-call-invite-ok", "groupId": gid, "callId": call_id,
+                                 "invited": newly, "members": sorted(joined)})
+            broadcast_group_call_state(group, call_id, rec)
             return
 
         if kind == "group-call-join":
-            joined.add(me)
-            invited.update(group["members"])
+            rec = group_calls.get(key)
+            if rec is None:
+                await send_json(ws, {"type": "group_call_error", "callId": call_id, "error": "no_call"})
+                return
+            joined = rec["joined"]
+            invited = rec["invited"]
+            media = msg.get("media", rec.get("media", "audio"))
             rec["media"] = media
+            joined.add(me)
+            invited.discard(me)
             public = {"type": "group-call-member-joined", "groupId": gid, "callId": call_id, "user": me}
             for member in list(joined):
                 if member != me:
-                    send_json_nowait(connections.get(member), public)
+                    notify_user(member, public)
             await send_json(ws, {"type": "group-call-joined", "groupId": gid, "callId": call_id,
-                                 "members": sorted(joined), "media": media})
+                                 "members": sorted(joined), "media": media, "invited": sorted(invited)})
+            broadcast_group_call_state(group, call_id, rec)
             return
 
         if kind == "group-call-leave":
+            rec = group_calls.get(key)
+            if rec is None:
+                return
+            joined = rec["joined"]
+            invited = rec["invited"]
             joined.discard(me)
             invited.discard(me)
             public = {"type": "group-call-member-left", "groupId": gid, "callId": call_id, "user": me}
             for member in list(joined):
-                send_json_nowait(connections.get(member), public)
+                notify_user(member, public)
             if not joined:
                 ended = {"type": "group-call-ended", "groupId": gid, "callId": call_id, "from": me}
-                for member in list(invited):
-                    send_json_nowait(connections.get(member), ended)
+                for member in group["members"]:
+                    if member != me:
+                        notify_user(member, ended)
                 group_calls.pop(key, None)
+            else:
+                broadcast_group_call_state(group, call_id, rec)
             return
 
         if kind == "group-call-end":
+            rec = group_calls.pop(key, None)
+            joined = rec["joined"] if rec else set()
             joined.discard(me)
             ended = {"type": "group-call-ended", "groupId": gid, "callId": call_id, "from": me}
-            for member in list(joined | invited):
+            for member in group["members"]:
                 if member != me:
-                    send_json_nowait(connections.get(member), ended)
-            group_calls.pop(key, None)
+                    notify_user(member, ended)
             return
 
     # точечные сигналы (личные и групповые пары)
@@ -2142,9 +2255,11 @@ async def handle_call(ws, me, msg):
         rec = group_calls.pop(gkey, None)
         if rec is not None:
             ended = {"type": "group-call-ended", "groupId": msg.get("groupId"), "callId": call_id, "from": me}
-            for member in list(rec["joined"] | rec["invited"]):
+            grp = resolve_group(msg.get("groupId"))
+            members = grp["members"] if grp else sorted(rec["joined"] | rec["invited"])
+            for member in list(members):
                 if member != me:
-                    send_json_nowait(connections.get(member), ended)
+                    notify_user(member, ended)
         return
 
     if target_ws is not None:
@@ -2194,6 +2309,8 @@ def rename_user(entry, new_name):
     for rec in group_calls.values():
         rec["joined"] = {new_name if n == old_name else n for n in rec.get("joined", set())}
         rec["invited"] = {new_name if n == old_name else n for n in rec.get("invited", set())}
+        if rec.get("from") == old_name:
+            rec["from"] = new_name
     for g in db.get("chess", {}).values():
         for field in ("white", "black", "inviter", "inviteTo", "drawOffer"):
             if g.get(field) == old_name:
@@ -2953,8 +3070,13 @@ async def handle(ws):
                 gid, call_id = key
                 joined = rec["joined"]
                 invited = rec["invited"]
+                group = resolve_group(gid)
+                members = group["members"] if group is not None else sorted(joined | invited)
                 if name not in joined:
-                    invited.discard(name)
+                    if name in invited:
+                        invited.discard(name)
+                        if group is not None:
+                            broadcast_group_call_state(group, call_id, rec)
                     if not joined and not invited:
                         group_calls.pop(key, None)
                     continue
@@ -2967,11 +3089,15 @@ async def handle(ws):
                         send_json_nowait(other_ws, public)
                 if not joined:
                     ended = {"type": "group-call-ended", "groupId": gid, "callId": call_id, "from": name}
-                    for member in list(invited):
+                    for member in list(members):
+                        if member == name:
+                            continue
                         other_ws = connections.get(member)
                         if other_ws is not None:
                             send_json_nowait(other_ws, ended)
                     group_calls.pop(key, None)
+                elif group is not None:
+                    broadcast_group_call_state(group, call_id, rec)
             await broadcast_presence()
 
 
