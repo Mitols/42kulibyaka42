@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   'use strict';
   const canvas = document.getElementById('bukhich-canvas');
   if (!canvas) return;
@@ -123,6 +123,23 @@
   const DRAW_POOL = [['check', 45], ['cool', 30], ['ray', 25]];
 
   const DRINK_NAMES = { hellmot: 'Хеллмот', tequila: 'Хеллтекила', water: 'Вода', spirit: 'Хеллспиритус' };
+  // бутылки на подносе: имя, крепость и цвета бутылки/подписи
+  const BOTTLES = {
+    hellmot: { name: 'Хеллмот', value: 1, color: '#ff9ecf', hi: '#ff6b9e', lo: '#8e0f36' },
+    tequila: { name: 'Хеллтекила', value: 5, color: '#c9a2ff', hi: '#9a63ff', lo: '#43207e' },
+    spirit: { name: 'Хеллспиритус', value: 9, color: '#ffe08a', hi: '#ffb347', lo: '#8a5312' },
+  };
+  // наборы из трёх бутылок для подноса (веса). Из них же состоят три рюмки — перемешанные местами
+  const TRAY_POOL = [
+    [['hellmot', 'hellmot', 'hellmot'], 40],
+    [['tequila', 'hellmot', 'hellmot'], 36],
+    [['spirit', 'hellmot', 'hellmot'], 9],
+    [['spirit', 'hellmot', 'tequila'], 11],
+    [['tequila', 'tequila', 'hellmot'], 5],
+    [['tequila', 'tequila', 'tequila'], 4],
+    [['spirit', 'tequila', 'tequila'], 2],
+    [['spirit', 'spirit', 'hellmot'], 1],
+  ];
   // все рюмки выглядят одинаково (как в оригинале) — розовый напиток
   const GLASS_COLORS = { top: '#ffb0dc', bottom: '#ff4fae', surf: '#ffd6ee' };
 
@@ -148,6 +165,7 @@
     you: { drunk: 0, limit: YOU_LIMIT },
     mitols: { drunk: 0, limit: MITOLS_LIMIT },
     glasses: [],
+    bottles: [], trayT: 1, trayPulse: 0,
     hand: [], sel: -1,
     hover: -1, hoverCard: -1, hoverBtn: '',
     aimCard: false,
@@ -188,20 +206,29 @@
     for (const [id, w] of DRAW_POOL) { r -= w; if (r <= 0) return id; }
     return 'check';
   }
-  function makeGlass(value) {
+  function makeGlass(kind) {
     return {
-      kind: value >= 5 ? 'tequila' : 'hellmot', value,
+      kind, value: BOTTLES[kind].value,
       taken: false, revealed: false, boost: 1,
       anim: 0, animWho: '', pop: 0, seed: Math.random(),
     };
   }
+  // случайный набор из трёх бутылок для подноса
+  function rollTray() {
+    const total = TRAY_POOL.reduce((s, p) => s + p[1], 0);
+    let r = Math.random() * total;
+    for (const [set, w] of TRAY_POOL) {
+      r -= w;
+      if (r <= 0) return set.slice();
+    }
+    return TRAY_POOL[0][0].slice();
+  }
+  // рюмки = бутылки с подноса, перемешанные местами
   function rollSet() {
-    const r = Math.random();
-    let vals;
-    if (r < 0.05) vals = [5, 5, 5];
-    else if (r < 0.5) vals = [1, 1, 1];
-    else vals = shuffle([5, 1, 1]);
-    return vals.map(makeGlass);
+    S.bottles = rollTray();
+    S.trayT = 0;
+    S.trayPulse = 1;
+    return shuffle(S.bottles.slice()).map(makeGlass);
   }
   function drinkName(g) {
     return DRINK_NAMES[g.kind] + (g.boost > 1 ? ' ×' + g.boost : '');
@@ -441,7 +468,7 @@
     if (S.scene !== 'play' || S.busy) return;
     if (S.phase !== 'cards') return;
     if (!S.rerollFree) {
-      if (S.coins < REROLL_COST) { say('Не хватает монет на замену рюмок.'); return; }
+      if (S.coins < REROLL_COST) { say('Не хватает монет на замену бутылок.'); return; }
       S.coins -= REROLL_COST;
     }
     S.rerollFree = false;
@@ -450,7 +477,7 @@
     S.phase = 'cards';
     S.hover = -1;
     sfx.reload();
-    say('Замена: на подносе новые рюмки.');
+    say('Замена: на подносе новые бутылки.');
   }
 
   // ------------------------------------------------------------ рисование: утилиты
@@ -600,6 +627,196 @@
     ctx.moveTo(cx - ftw + 12, ft + 1);
     ctx.lineTo(cx + ftw - 12, ft + 1);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------ поднос с бутылками (выезжает сверху)
+  const TRAY_BOX = { x: 462, y: 90, w: 356, h: 126 };
+  const TRAY_BASE = 164;              // линия, на которой стоят бутылки
+  const BOTTLE_X = [526, 640, 754];
+
+  function drawBottle(kind, cx, baseY, glow) {
+    const b = BOTTLES[kind];
+    if (!b) return;
+    ctx.save();
+    ctx.translate(cx, baseY);
+    // тень на полке
+    ctx.save();
+    ctx.scale(1, 0.28);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    const shape = () => {
+      ctx.beginPath();
+      if (kind === 'spirit') {
+        // высокий узкий золотой флакон
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(-8, -36);
+        ctx.quadraticCurveTo(-8, -44, -4, -48);
+        ctx.lineTo(-4, -62);
+        ctx.lineTo(-5.5, -66);
+        ctx.lineTo(5.5, -66);
+        ctx.lineTo(4, -62);
+        ctx.lineTo(4, -48);
+        ctx.quadraticCurveTo(8, -44, 8, -36);
+        ctx.lineTo(8, 0);
+      } else if (kind === 'tequila') {
+        // фиолетовая витая бутылка
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(-12, -30);
+        ctx.quadraticCurveTo(-12, -38, -5, -44);
+        ctx.lineTo(-5, -54);
+        ctx.lineTo(5, -54);
+        ctx.lineTo(5, -44);
+        ctx.quadraticCurveTo(12, -38, 12, -30);
+        ctx.lineTo(12, 0);
+      } else {
+        // пузатая красная бутылка Хеллмота
+        ctx.moveTo(-14, 0);
+        ctx.lineTo(-14, -30);
+        ctx.quadraticCurveTo(-14, -40, -5, -46);
+        ctx.lineTo(-5, -54);
+        ctx.lineTo(5, -54);
+        ctx.lineTo(5, -46);
+        ctx.quadraticCurveTo(14, -40, 14, -30);
+        ctx.lineTo(14, 0);
+      }
+      ctx.closePath();
+    };
+
+    shape();
+    const g = ctx.createLinearGradient(-14, 0, 14, 0);
+    g.addColorStop(0, b.lo);
+    g.addColorStop(0.4, b.hi);
+    g.addColorStop(0.62, b.color);
+    g.addColorStop(1, b.lo);
+    ctx.fillStyle = g;
+    if (glow > 0) { ctx.shadowColor = b.color; ctx.shadowBlur = 18 * glow; }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.save();
+    shape();
+    ctx.clip();
+    if (kind === 'tequila') {
+      // витые диагональные полосы
+      ctx.strokeStyle = 'rgba(255,235,250,0.42)';
+      ctx.lineWidth = 2.4;
+      for (let k = -2; k <= 2; k += 1) {
+        ctx.beginPath();
+        ctx.moveTo(-16, -6 + k * 12);
+        ctx.quadraticCurveTo(0, -12 + k * 12, 16, -20 + k * 12);
+        ctx.stroke();
+      }
+    } else {
+      // вертикальный блик стекла
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      ctx.beginPath();
+      ctx.moveTo(-6, -4); ctx.lineTo(-2, -4); ctx.lineTo(-2, -44); ctx.lineTo(-6, -40);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
+    shape();
+    ctx.strokeStyle = 'rgba(255,240,250,0.55)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    if (kind === 'hellmot') {
+      // круглая эмблема с оскалом
+      ctx.fillStyle = 'rgba(40,8,18,0.85)';
+      ctx.beginPath(); ctx.arc(0, -22, 7.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffd8a6'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(0, -22, 7.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffe6cf';
+      ctx.beginPath(); ctx.arc(-2.6, -23, 1.5, 0, Math.PI * 2); ctx.arc(2.6, -23, 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffe6cf'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(0, -20, 3.6, 0.2, Math.PI - 0.2); ctx.stroke();
+    } else if (kind === 'spirit') {
+      // золотой ромб-клеймо
+      ctx.fillStyle = '#fff3c4';
+      ctx.beginPath();
+      ctx.moveTo(0, -30); ctx.lineTo(4, -24); ctx.lineTo(0, -18); ctx.lineTo(-4, -24);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(120,70,10,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+    } else {
+      // золотая крышка-ромб и кайма на плечиках
+      const cg = ctx.createLinearGradient(0, -68, 0, -52);
+      cg.addColorStop(0, '#fff0b0'); cg.addColorStop(1, '#c98a1e');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(0, -68); ctx.lineTo(7, -60); ctx.lineTo(4, -52); ctx.lineTo(-4, -52); ctx.lineTo(-7, -60);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(90,50,10,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,224,150,0.7)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(-11, -32); ctx.quadraticCurveTo(0, -27, 11, -32); ctx.stroke();
+    }
+
+    // кольцо на горлышке
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1.1;
+    const ringY = kind === 'spirit' ? -60 : -50;
+    ctx.beginPath(); ctx.moveTo(-5, ringY); ctx.lineTo(5, ringY); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBottleLabel(kind, cx, y) {
+    const b = BOTTLES[kind];
+    if (!b) return;
+    const ns = b.name;
+    const vs = '(' + b.value + ')';
+    const f1 = F(11.5, 700), f2 = F(12.5, 900);
+    ctx.font = f1;
+    const w1 = ctx.measureText(ns + ' ').width;
+    ctx.font = f2;
+    const w2 = ctx.measureText(vs).width;
+    const x0 = cx - (w1 + w2) / 2;
+    txt(ns, x0, y, f1, '#fff3fb', 'left', 'rgba(10,3,14,0.92)', 3.5);
+    txt(vs, x0 + w1, y, f2, b.color, 'left', 'rgba(10,3,14,0.92)', 3.5);
+  }
+
+  function drawBottleTray() {
+    if (!S.bottles || !S.bottles.length) return;
+    const t = easeOut(S.trayT || 0);
+    const offY = Math.round(-(TRAY_BOX.h + 16) * (1 - t));
+    const pulse = clamp(S.trayPulse || 0, 0, 1);
+    const { x, y, w, h } = TRAY_BOX;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, y - 2, W, h + 4);
+    ctx.clip();
+    ctx.translate(0, offY);
+
+    const pg = ctx.createLinearGradient(0, y, 0, y + h);
+    pg.addColorStop(0, 'rgba(22,10,24,0.92)');
+    pg.addColorStop(0.55, 'rgba(32,15,30,0.92)');
+    pg.addColorStop(1, 'rgba(12,6,14,0.94)');
+    fillRR(x, y, w, h, 14, pg, 'rgba(255,170,220,' + (0.42 + 0.5 * pulse).toFixed(3) + ')', 1.6 + pulse);
+    fillRR(x + 6, y + 6, w - 12, h - 12, 10, null, 'rgba(255,190,230,0.16)', 1);
+
+    // полка
+    const shelf = ctx.createLinearGradient(0, TRAY_BASE - 4, 0, TRAY_BASE + 8);
+    shelf.addColorStop(0, '#7a5a66');
+    shelf.addColorStop(0.35, '#4b333e');
+    shelf.addColorStop(1, '#1e1318');
+    fillRR(x + 18, TRAY_BASE - 3, w - 36, 10, 5, shelf, 'rgba(255,215,232,0.45)', 1.2);
+
+    for (let i = 0; i < S.bottles.length && i < 3; i += 1) {
+      const kind = S.bottles[i];
+      const b = BOTTLES[kind];
+      if (!b) continue;
+      const bx = BOTTLE_X[i];
+      if (pulse > 0) {
+        const gl = ctx.createRadialGradient(bx, TRAY_BASE - 30, 4, bx, TRAY_BASE - 30, 52);
+        gl.addColorStop(0, 'rgba(255,255,255,' + (0.32 * pulse).toFixed(3) + ')');
+        gl.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gl;
+        ctx.fillRect(bx - 56, TRAY_BASE - 86, 112, 100);
+      }
+      drawBottle(kind, bx, TRAY_BASE, pulse);
+      drawBottleLabel(kind, bx, y + h - 12);
+    }
     ctx.restore();
   }
 
@@ -1118,10 +1335,10 @@
     txt('русская рулетка с алкоголем · бой с mitols', 640, 178, F(22, 700), '#ffe0f0', 'center', 'rgba(10,3,12,0.85)', 5);
 
     const rules = [
-      'На подносе три рюмки: Хеллмот (+1) и Хеллтекила (+5).',
-      'Ты выбираешь рюмку — mitols пьёт одну из оставшихся.',
+      'Сверху на подносе — три бутылки: они и есть содержимое рюмок (перемешаны).',
+      'Хеллмот (+1), Хеллтекила (+5), Хеллспиритус (+9). Ты выбираешь рюмку — mitols пьёт одну из оставшихся.',
       `Предел опьянения: у тебя ${YOU_LIMIT}, у mitols — ${MITOLS_LIMIT}. Кто дойдёт до предела — выбывает.`,
-      'Карты: «Проверка» (открывает одну рюмку), «Охлаждение» и «Рай и ад».',
+      'Карты: «Проверка», «Охлаждение», «Рай и ад». «Замена» меняет бутылки на подносе.',
       'Клик по карте — она сразу срабатывает. «Играть» — выбор рюмки. Каждый стакан даёт +1 карту.',
     ];
     fillRR(270, 428, 740, 152, 14, 'rgba(14,6,18,0.78)', 'rgba(255,150,210,0.35)', 1.5);
@@ -1197,6 +1414,7 @@
     drawTray();
 
     if (S.scene === 'play') {
+      drawBottleTray();
       for (let i = 0; i < 3; i += 1) drawGlass(i);
       drawLabels();
     } else {
@@ -1258,6 +1476,8 @@
     if (S.flash > 0) S.flash = Math.max(0, S.flash - dt * 1.8);
     if (S.floats.length) S.floats = S.floats.filter((f) => S.now - f.t0 < f.dur);
     if (S.puke) S.puke.t += dt;
+    if (S.trayT < 1) S.trayT = Math.min(1, S.trayT + dt * 2.6);
+    if (S.trayPulse > 0) S.trayPulse = Math.max(0, S.trayPulse - dt * 1.5);
     for (const g of S.glasses) {
       if (!g) continue;
       if (g.taken && g.anim < 1) g.anim = Math.min(1, g.anim + dt * 1.9);
