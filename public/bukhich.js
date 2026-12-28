@@ -28,8 +28,7 @@
     IMG[key] = im;
   }
   loadImg('bg', 'media/bukhich/bar-bg.jpg?v=3');
-  const EXPRS = ['grin', 'happy', 'shock', 'angry', 'drunk', 'puke'];
-  EXPRS.forEach((e) => loadImg('m_' + e, 'media/bukhich/mitols-' + e + '.webp?v=4'));
+  loadImg('mitols', 'media/bukhich/mitols.webp?v=5');
   function ready(k) {
     const im = IMG[k];
     return !!(im && im.complete && im.naturalWidth > 0);
@@ -110,7 +109,7 @@
   const CARDS = {
     check: {
       name: 'Проверка', kind: 'Карта-трюк', req: 1,
-      text: 'Поджигает рюмки и показывает, что в них налито.',
+      text: 'Поджигает выбранную рюмку и показывает, что в ней налито. Ты сам выбираешь рюмку.',
     },
     cool: {
       name: 'Охлаждение', kind: 'Хмельной трюк', req: 2,
@@ -177,13 +176,7 @@
   }
   function clearTimers() { for (const id of S.timers) clearTimeout(id); S.timers = []; }
   function say(text) { S.dialog = text || ''; }
-  function react(name, ms) { S.expr = name; S.exprUntil = S.now + (ms || 1800); }
-  function curExpr() {
-    if (S.puke) return S.puke.who === 'mitols' ? 'puke' : 'happy';
-    if (S.exprUntil && S.now < S.exprUntil) return S.expr;
-    if (S.mitols.drunk >= S.mitols.limit * 0.6) return 'drunk';
-    return 'grin';
-  }
+  function react() { /* лицо mitols — исходный арт, без нарисованных эмоций */ }
   function float(text, x, y, color) {
     S.floats.push({ text, x, y, color, t0: S.now, dur: 1300 });
   }
@@ -264,13 +257,9 @@
       const hidden = [];
       S.glasses.forEach((g, k) => { if (g && !g.taken && !g.revealed) hidden.push(k); });
       if (!hidden.length) { say('Все рюмки и так открыты — «Проверка» пока не нужна.'); return; }
-      const k = hidden[Math.floor(Math.random() * hidden.length)];
-      const g = S.glasses[k];
-      g.revealed = true; g.pop = 1;
-      S.hand.splice(i, 1);
+      S.phase = 'aim'; S.aimCard = 'check';
       sfx.peek();
-      react('angry', 1700);
-      say(`Проверка: в рюмке №${k + 1} — ${drinkName(g)} (${signed(g.value)}).`);
+      say('Проверка: выбери рюмку, которую хочешь проверить.');
       return;
     }
     S.hand.splice(i, 1);
@@ -283,11 +272,26 @@
       float('−8', 1180, 150, '#8fe9ff');
       say(`Охлаждение: опьянение −8 (теперь ${S.you.drunk}/${S.you.limit}).`);
     } else if (id === 'ray') {
-      S.phase = 'aim'; S.aimCard = true;
+      S.phase = 'aim'; S.aimCard = 'ray';
       sfx.coin();
       react('shock', 2000);
       say('Рай и ад: подбрось монетку — выбери рюмку для превращения.');
     }
+  }
+
+  function checkGlass(i) {
+    const g = S.glasses[i];
+    if (!g || g.taken) return;
+    if (g.revealed) { say('Эта рюмка уже открыта — выбери другую.'); return; }
+    const ci = S.hand.indexOf('check');
+    if (ci >= 0) S.hand.splice(ci, 1);
+    g.revealed = true;
+    g.pop = 1;
+    S.aimCard = false;
+    S.phase = 'cards';
+    sfx.peek();
+    react('angry', 1700);
+    say(`Проверка: в рюмке №${i + 1} — ${drinkName(g)} (${signed(g.value)}).`);
   }
 
   function rayGlass(i) {
@@ -309,7 +313,7 @@
     const g = S.glasses[i];
     if (S.phase === 'aim') {
       if (!g || g.taken) return;
-      rayGlass(i);
+      if (S.aimCard === 'check') checkGlass(i); else rayGlass(i);
       return;
     }
     if (S.phase !== 'choose') return;
@@ -510,10 +514,8 @@
   }
 
   function drawChar() {
-    let key = 'm_' + curExpr();
-    if (!ready(key)) key = 'm_grin';
-    if (!ready(key)) return;
-    const im = IMG[key];
+    if (!ready('mitols')) return;
+    const im = IMG.mitols;
     const h = CHAR.h;
     const w = Math.round(h * im.naturalWidth / im.naturalHeight);
     let x = Math.round(CHAR.cx - w / 2);
@@ -777,76 +779,71 @@
     }
   }
 
-  // монетка-валюта: тёмный диск с красным бесом и значком «?»
-  function drawCoin(x, y, r) {
+  // валюта — чёрный шар с фиолетовыми языками и белой улыбкой
+  function drawOrb(x, y, r) {
     ctx.save();
-    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.15, x, y, r);
-    g.addColorStop(0, '#3d2428');
-    g.addColorStop(0.7, '#170e10');
-    g.addColorStop(1, '#0a0607');
+    const g = ctx.createRadialGradient(x - r * 0.32, y - r * 0.36, r * 0.12, x, y, r * 1.05);
+    g.addColorStop(0, '#3c3542');
+    g.addColorStop(0.45, '#151016');
+    g.addColorStop(1, '#000000');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#efe3d6';
-    ctx.lineWidth = Math.max(1.5, r * 0.09);
-    ctx.beginPath(); ctx.arc(x, y, r * 0.92, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = 'rgba(239,227,214,0.45)';
-    ctx.lineWidth = Math.max(1, r * 0.04);
-    ctx.beginPath(); ctx.arc(x, y, r * 0.8, 0, Math.PI * 2); ctx.stroke();
-    // красный бес
     ctx.save();
-    ctx.beginPath(); ctx.arc(x, y, r * 0.78, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#c81d2a';
-    ctx.beginPath(); ctx.arc(x, y + r * 0.08, r * 0.42, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x - r * 0.36, y - r * 0.2); ctx.quadraticCurveTo(x - r * 0.62, y - r * 0.62, x - r * 0.16, y - r * 0.46); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x + r * 0.36, y - r * 0.2); ctx.quadraticCurveTo(x + r * 0.62, y - r * 0.62, x + r * 0.16, y - r * 0.46); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x - r * 0.5, y + r * 0.1); ctx.quadraticCurveTo(x - r * 0.86, y - r * 0.05, x - r * 0.74, y + r * 0.4); ctx.quadraticCurveTo(x - r * 0.6, y + r * 0.34, x - r * 0.46, y + r * 0.42); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x + r * 0.5, y + r * 0.1); ctx.quadraticCurveTo(x + r * 0.86, y - r * 0.05, x + r * 0.74, y + r * 0.4); ctx.quadraticCurveTo(x + r * 0.6, y + r * 0.34, x + r * 0.46, y + r * 0.42); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#140c0d';
-    ctx.beginPath(); ctx.ellipse(x - r * 0.17, y + r * 0.06, r * 0.11, r * 0.16, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(x + r * 0.17, y + r * 0.06, r * 0.11, r * 0.16, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x, y + r * 0.36); ctx.lineTo(x - r * 0.2, y + r * 0.26); ctx.lineTo(x - r * 0.2, y + r * 0.46); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x, y + r * 0.36); ctx.lineTo(x + r * 0.2, y + r * 0.26); ctx.lineTo(x + r * 0.2, y + r * 0.46); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r * 0.97, 0, Math.PI * 2); ctx.clip();
+    // тёмно-фиолетовые языки
+    ctx.fillStyle = '#27123b';
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.58, y + r * 0.2);
+    ctx.lineTo(x - r * 0.44, y - r * 0.1);
+    ctx.lineTo(x - r * 0.34, y + r * 0.08);
+    ctx.lineTo(x - r * 0.2, y - r * 0.24);
+    ctx.lineTo(x - r * 0.06, y + r * 0.1);
+    ctx.lineTo(x + r * 0.04, y + r * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + r * 0.08, y + r * 0.3);
+    ctx.lineTo(x + r * 0.16, y - r * 0.06);
+    ctx.lineTo(x + r * 0.27, y + r * 0.1);
+    ctx.lineTo(x + r * 0.42, y - r * 0.18);
+    ctx.lineTo(x + r * 0.58, y + r * 0.2);
+    ctx.closePath();
+    ctx.fill();
+    // белая улыбка с зубчиками
+    ctx.fillStyle = '#e9e9e9';
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.66, y + r * 0.4);
+    ctx.quadraticCurveTo(x, y + r * 1.12, x + r * 0.66, y + r * 0.4);
+    ctx.lineTo(x + r * 0.52, y + r * 0.42);
+    ctx.lineTo(x + r * 0.32, y + r * 0.5);
+    ctx.lineTo(x + r * 0.24, y + r * 0.36);
+    ctx.lineTo(x + r * 0.06, y + r * 0.54);
+    ctx.lineTo(x - r * 0.04, y + r * 0.36);
+    ctx.lineTo(x - r * 0.22, y + r * 0.55);
+    ctx.lineTo(x - r * 0.32, y + r * 0.42);
+    ctx.lineTo(x - r * 0.5, y + r * 0.5);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
-    // бейдж «?»
-    const bx = x + r * 0.74;
-    const by = y - r * 0.74;
-    const br = r * 0.46;
-    ctx.fillStyle = '#15100f';
-    ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#f4ead9';
-    ctx.lineWidth = Math.max(1.2, r * 0.07);
-    ctx.stroke();
-    txt('?', bx, by + br * 0.42, '900 ' + Math.round(r * 0.72) + 'px "Segoe UI", Arial, sans-serif', '#f6efe0', 'center');
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = Math.max(1.2, r * 0.05);
+    ctx.beginPath(); ctx.arc(x, y, r * 0.98, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
 
-  // мордашка-монетка как в HUD игры: красный шарик с ушками и улыбкой
-  function drawFaceCoin(x, y, r) {
+  function drawBadge(x, y, r) {
     ctx.save();
-    ctx.fillStyle = '#c2151f';
-    ctx.beginPath(); ctx.ellipse(x - r * 0.62, y - r * 0.78, r * 0.26, r * 0.32, -0.5, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(x + r * 0.62, y - r * 0.78, r * 0.26, r * 0.32, 0.5, 0, Math.PI * 2); ctx.fill();
-    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r * 1.05);
-    g.addColorStop(0, '#ff6d64');
-    g.addColorStop(0.55, '#e7313a');
-    g.addColorStop(1, '#a50f1a');
-    ctx.fillStyle = g;
+    ctx.fillStyle = '#141013';
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.ellipse(x - r * 0.33, y - r * 0.1, r * 0.2, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(x + r * 0.33, y - r * 0.1, r * 0.2, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#1a0b0c';
-    ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 0.05, r * 0.1, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x + r * 0.38, y - r * 0.05, r * 0.1, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#5e0d14';
-    ctx.lineWidth = Math.max(1.6, r * 0.13);
-    ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(x, y + r * 0.15, r * 0.42, Math.PI * 0.18, Math.PI * 0.82); ctx.stroke();
+    ctx.strokeStyle = '#f2ece1';
+    ctx.lineWidth = Math.max(1.3, r * 0.16);
+    ctx.stroke();
+    txt('?', x, y + r * 0.44, '900 ' + Math.round(r * 1.35) + 'px Georgia, "Times New Roman", serif', '#f6efe0', 'center');
     ctx.restore();
   }
 
   function drawMusicBtn() {
-    const cx = 214, cy = 44, r = 20;
+    const cx = 304, cy = 43, r = 19;
     S.hits.music = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
     const hov = S.hoverBtn === 'music';
     const on = S.musicOn;
@@ -863,14 +860,21 @@
   }
 
   function drawTopHud() {
-    // монеты: красная мордашка + число
-    const g1 = ctx.createLinearGradient(0, 0, 300, 0);
-    g1.addColorStop(0, 'rgba(8,3,12,0.72)');
-    g1.addColorStop(1, 'rgba(8,3,12,0)');
-    ctx.fillStyle = g1;
-    ctx.fillRect(0, 14, 300, 56);
-    drawFaceCoin(40, 45, 20);
-    txt(String(S.coins), 68, 55, F(30, 800), '#fff6fa', 'left', 'rgba(10,3,10,0.85)', 5);
+    // счёт валюты: тёмная полоса с рваными краями, белое число, чёрный шар с «?»
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 20);
+    ctx.lineTo(34, 16); ctx.lineTo(58, 19); ctx.lineTo(86, 15); ctx.lineTo(118, 18); ctx.lineTo(152, 14); ctx.lineTo(196, 17);
+    ctx.lineTo(200, 40);
+    ctx.lineTo(200, 68);
+    ctx.lineTo(168, 71); ctx.lineTo(136, 68); ctx.lineTo(98, 72); ctx.lineTo(60, 69); ctx.lineTo(28, 72); ctx.lineTo(0, 68);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(9,7,11,0.78)';
+    ctx.fill();
+    ctx.restore();
+    txt(String(S.coins), 112, 57, FS(40, 700), '#fffdf8', 'center', 'rgba(8,4,10,0.85)', 5);
+    drawOrb(226, 43, 27);
+    drawBadge(250, 20, 11);
     drawMusicBtn();
 
     // уровень / раунд / ход
@@ -951,50 +955,64 @@
   function drawDialog() {
     if (!S.dialog) return;
     const font = 'italic 600 19px "Segoe UI", "Roboto", Arial, sans-serif';
-    const lines = wrapLines(S.dialog, 640, font).slice(0, 2);
+    const lines = wrapLines(S.dialog, 600, font).slice(0, 2);
     const bh = 30 + lines.length * 24;
-    const g = ctx.createLinearGradient(260, 0, 1020, 0);
+    const cx = 652;
+    const g = ctx.createLinearGradient(348, 0, 1010, 0);
     g.addColorStop(0, 'rgba(10,4,14,0)');
     g.addColorStop(0.08, 'rgba(10,4,14,0.74)');
     g.addColorStop(0.92, 'rgba(10,4,14,0.74)');
     g.addColorStop(1, 'rgba(10,4,14,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(250, 10, 780, bh);
+    ctx.fillRect(340, 10, 680, bh);
     lines.forEach((ln, k) => {
-      txt(ln, 640, 34 + k * 24, font, '#fff3fb', 'center', 'rgba(8,2,10,0.85)', 4);
+      txt(ln, cx, 34 + k * 24, font, '#fff3fb', 'center', 'rgba(8,2,10,0.85)', 4);
     });
   }
 
+  // «Замена» — розовая кисть-лента с белой надписью, валютой и ценой
   function drawReroll() {
-    const r = { x: 40, y: 638, w: 214, h: 58 };
+    const r = { x: 40, y: 598, w: 268, h: 114 };
     const can = S.scene === 'play' && S.phase === 'cards' && !S.busy && (S.rerollFree || S.coins >= REROLL_COST);
     S.hits.reroll = { ...r, active: can };
     const hov = S.hoverBtn === 'reroll' && can;
     ctx.save();
-    ctx.globalAlpha = can ? 1 : 0.5;
+    ctx.globalAlpha = can ? 1 : 0.55;
     const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-    g.addColorStop(0, hov ? '#ff5c92' : '#f0285f');
-    g.addColorStop(1, hov ? '#d81f55' : '#ab1140');
-    fillRR(r.x, r.y, r.w, r.h, 10, g, '#ff9cc4', 1.6);
-    txt('Замена', r.x + 16, r.y + 27, F(20, 800), '#fff', 'left', 'rgba(90,10,40,0.6)', 3);
-    if (S.rerollFree) txt('бесплатно', r.x + 16, r.y + 47, F(13, 600), '#ffe0ec', 'left');
-    else {
-      drawCoin(r.x + 22, r.y + 41, 9);
-      txt(String(REROLL_COST), r.x + 40, r.y + 48, F(15, 700), '#fff', 'left');
-    }
+    g.addColorStop(0, hov ? '#ff5c9a' : '#ff2f78');
+    g.addColorStop(1, hov ? '#e81a68' : '#d41460');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(r.x, r.y + 4);
+    ctx.lineTo(r.x + 236, r.y);
+    ctx.lineTo(r.x + 254, r.y + 10);
+    ctx.lineTo(r.x + 240, r.y + 22);
+    ctx.lineTo(r.x + 262, r.y + 34);
+    ctx.lineTo(r.x + 244, r.y + 46);
+    ctx.lineTo(r.x + 258, r.y + 60);
+    ctx.lineTo(r.x + 240, r.y + 72);
+    ctx.lineTo(r.x + 262, r.y + 86);
+    ctx.lineTo(r.x + 244, r.y + 96);
+    ctx.lineTo(r.x + 252, r.y + 108);
+    ctx.lineTo(r.x, r.y + r.h);
+    ctx.closePath();
+    ctx.fill();
+    txt('Замена', r.x + 132, r.y + 46, '900 30px "Segoe UI", Arial, sans-serif', '#ffffff', 'center', 'rgba(150,10,70,0.55)', 4);
+    const cost = S.rerollFree ? '0' : String(REROLL_COST);
+    drawOrb(r.x + 96, r.y + 80, 17);
+    drawBadge(r.x + 109, r.y + 65, 7);
+    txt(cost, r.x + 150, r.y + 90, '900 30px "Segoe UI", Arial, sans-serif', '#241018', 'center', 'rgba(255,255,255,0.4)', 3);
     ctx.restore();
   }
 
+  // «Играть» — тёмная пилюля с белой надписью
   function drawPlayBtn() {
-    const r = { x: 1026, y: 638, w: 214, h: 58 };
+    const r = { x: 1016, y: 624, w: 244, h: 78 };
     const can = S.phase === 'cards' && !S.busy;
     S.hits.play = { ...r, active: can };
     const hov = S.hoverBtn === 'play' && can;
-    const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-    g.addColorStop(0, can ? (hov ? '#8a4ae6' : '#6a34bc') : 'rgba(40,22,44,0.85)');
-    g.addColorStop(1, can ? (hov ? '#5b2aa8' : '#40207c') : 'rgba(26,14,30,0.85)');
-    fillRR(r.x, r.y, r.w, r.h, 10, g, can ? '#d3a6ff' : 'rgba(150,110,160,0.35)', 1.6);
-    txt('Сыграть', r.x + r.w / 2, r.y + 36, F(20, 800), can ? '#fff' : 'rgba(255,240,250,0.38)', 'center');
+    fillRR(r.x, r.y, r.w, r.h, 39, can ? (hov ? '#2c2532' : '#17131a') : 'rgba(23,19,26,0.62)', can ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.04)', 1.5);
+    txt('Играть', r.x + r.w / 2, r.y + 48, '800 28px "Segoe UI", Arial, sans-serif', can ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center');
   }
 
   function drawCardFace(id, cx, cy, idx, hovered, active) {
@@ -1031,7 +1049,7 @@
     dls.forEach((ln, k) => {
       txt(ln, x + 12, dy + 15 + k * 12.5, dfont, playable ? '#d9b3c2' : '#8d727c', 'left');
     });
-    txt('Опьянение: ' + def.req, cx, y + h - 12, F(11, 800), playable ? '#9fe8a0' : '#ff8a9a', 'center');
+    txt('Нужно опьянение: ' + def.req, cx, y + h - 12, F(11, 800), playable ? '#9fe8a0' : '#ff8a9a', 'center');
     ctx.restore();
   }
 
@@ -1043,7 +1061,7 @@
     const start = 640 - (n - 1) * step / 2;
     const active = S.phase === 'cards' && !S.busy;
     for (let i = 0; i < n; i += 1) {
-      drawCardFace(S.hand[i], start + i * step, 650, i, active && S.hoverCard === i, active);
+      drawCardFace(S.hand[i], start + i * step, 634, i, active && S.hoverCard === i, active);
     }
   }
 
@@ -1061,7 +1079,7 @@
       txt(ln, px + 16, py + 54 + k * 18, dfont, '#f0dbe8', 'left');
     });
     const ok = S.you.drunk >= def.req;
-    txt('Требуемый уровень опьянения: ' + def.req, px + 16, py + ph - 16, F(13, 700), ok ? '#9fe8a0' : '#ff8a9a', 'left');
+    txt('Нужно опьянение: ' + def.req + ' (не тратится)', px + 16, py + ph - 16, F(13, 700), ok ? '#9fe8a0' : '#ff8a9a', 'left');
   }
 
   function drawFloats() {
@@ -1104,7 +1122,7 @@
       'Ты выбираешь рюмку — mitols пьёт одну из оставшихся.',
       `Предел опьянения: у тебя ${YOU_LIMIT}, у mitols — ${MITOLS_LIMIT}. Кто дойдёт до предела — выбывает.`,
       'Карты: «Проверка» (открывает одну рюмку), «Охлаждение» и «Рай и ад».',
-      'Клик по карте — она сразу срабатывает. «Сыграть» — выбор рюмки. Каждый стакан даёт +1 карту.',
+      'Клик по карте — она сразу срабатывает. «Играть» — выбор рюмки. Каждый стакан даёт +1 карту.',
     ];
     fillRR(270, 428, 740, 152, 14, 'rgba(14,6,18,0.78)', 'rgba(255,150,210,0.35)', 1.5);
     rules.forEach((t, i) => txt(t, 640, 456 + i * 25, F(15.5, 600), '#f3dcf0', 'center'));
