@@ -29,6 +29,8 @@
   }
   loadImg('bg', 'media/bukhich/bar-bg.jpg?v=3');
   loadImg('mitols', 'media/bukhich/mitols.webp?v=5');
+  loadImg('tray', 'media/bukhich/tray.png?v=1');
+  loadImg('coin', 'media/bukhich/coin.png?v=1');
   function ready(k) {
     const im = IMG[k];
     return !!(im && im.complete && im.naturalWidth > 0);
@@ -159,13 +161,13 @@
   // ------------------------------------------------------------ состояние
   const S = {
     scene: 'title', // title | play | over
-    phase: 'cards', // cards | aim | anim | puke | over
+    phase: 'cards', // tray | cards | aim | anim | puke | over
     visible: false, raf: 0, last: 0, now: 0,
     level: 1, round: 1, turn: 1, coins: START_COINS,
     you: { drunk: 0, limit: YOU_LIMIT },
     mitols: { drunk: 0, limit: MITOLS_LIMIT },
     glasses: [],
-    bottles: [], trayT: 1, trayPulse: 0,
+    bottles: [], trayT: 1, trayPulse: 0, trayHold: 0, lastReward: 0,
     hand: [], sel: -1,
     hover: -1, hoverCard: -1, hoverBtn: '',
     aimCard: false,
@@ -233,6 +235,21 @@
   function drinkName(g) {
     return DRINK_NAMES[g.kind] + (g.boost > 1 ? ' ×' + g.boost : '');
   }
+  // суммарная крепость набора, который стоит на столе
+  function tableSum(bottles) {
+    const list = bottles || S.bottles || [];
+    return list.reduce((s, k) => s + (BOTTLES[k] ? BOTTLES[k].value : 0), 0);
+  }
+  // монеты за стол: 1+1+1=3 → 10, 1+1+5=7 → 25, 5+5+1=11 → 39, дальше по той же прямой
+  function tablePayout(bottles) {
+    const sum = tableSum(bottles);
+    if (!sum) return 0;
+    return Math.round((29 * sum - 7) / 8);
+  }
+  function tableLine(bottles) {
+    const vals = (bottles || []).map((k) => (BOTTLES[k] ? BOTTLES[k].value : 0));
+    return vals.join(' + ') + ' = ' + tableSum(bottles);
+  }
 
   function startGame() {
     clearTimers();
@@ -243,21 +260,36 @@
     S.hand = [drawCard()];
     S.over = null; S.floats = []; S.puke = null;
     S.shake = 0; S.flash = 0; S.sel = -1;
-    S.expr = 'grin'; S.exprUntil = 0;
+    S.expr = 'grin'; S.exprUntil = 0; S.lastReward = 0;
     S.scene = 'play';
     newTurn(true);
-    say('Ну что, сыграем? У тебя одна карта — твой ход.');
+    say('Смотри, что на подносе. Сейчас эти рюмки разойдутся по столу.');
     sfx.click();
   }
 
   function newTurn(first) {
     S.glasses = rollSet();
     S.aimCard = false;
-    S.sel = -1; S.rerollFree = true; S.busy = false; S.phase = 'cards';
+    S.sel = -1; S.rerollFree = true; S.busy = false;
     S.hover = -1; S.hoverCard = -1;
+    S.phase = 'tray';
+    S.trayT = 0; S.trayHold = 0;
     if (!first) {
-      say(pick(['Твой ход.', 'Ещё по одной?', 'Не тяни.', 'Смелее.', 'Рюмки ждут.']));
+      const base = pick(['Твой ход.', 'Ещё по одной?', 'Не тяни.', 'Смелее.', 'Рюмки ждут.']);
+      say(S.lastReward ? base + ' За стол +' + S.lastReward + ' монет.' : base);
+      S.lastReward = 0;
     }
+  }
+
+  // после подноса с бутылками — на стол ставят рюмки
+  function toCards() {
+    if (S.scene !== 'play' || S.phase !== 'tray') return;
+    S.phase = 'cards';
+    S.trayT = 0; S.trayPulse = 0; S.trayHold = 0;
+    S.hover = -1; S.hoverCard = -1;
+    for (const g of S.glasses) if (g) g.pop = 0.7;
+    sfx.select();
+    say('На столе: ' + tableLine(S.bottles) + '. За стол получишь ' + tablePayout(S.bottles) + ' монет.');
   }
 
   // из фазы карт — в выбор рюмки
@@ -413,6 +445,13 @@
 
   function endTurn() {
     if (S.scene !== 'play') return;
+    const reward = tablePayout(S.bottles);
+    if (reward > 0) {
+      S.coins += reward;
+      S.lastReward = reward;
+      float('+' + reward, 112, 100, '#ffe08a');
+      sfx.coin();
+    }
     const youOver = S.you.drunk >= S.you.limit;
     const mOver = S.mitols.drunk >= S.mitols.limit;
     if (mOver && youOver) {
@@ -474,7 +513,8 @@
     S.rerollFree = false;
     S.glasses = rollSet();
     S.aimCard = false;
-    S.phase = 'cards';
+    S.phase = 'tray';
+    S.trayHold = 0;
     S.hover = -1;
     sfx.reload();
     say('Замена: на подносе новые бутылки.');
@@ -631,15 +671,23 @@
   }
 
   // ------------------------------------------------------------ поднос с бутылками (выезжает сверху)
-  const TRAY_BOX = { x: 462, y: 90, w: 356, h: 126 };
-  const TRAY_BASE = 164;              // линия, на которой стоят бутылки
-  const BOTTLE_X = [526, 640, 754];
+  const TRAY_SCALE = 1.08;            // масштаб картинки подноса (доска ~430px)
+  const TRAY_BOARD_TOP = 236;         // верхняя грань доски, на которой стоят бутылки
+  const TRAY_SRC_BOARD_TOP = 176;     // где доска начинается на картинке (480×320)
+  const TRAY_SRC_BOARD_BOTTOM = 276;  // где доска заканчивается на картинке
+  const TRAY_CHAIN_SLICE = 96;        // верхние строки картинки — только цепи
+  const TRAY_BOARD_BOTTOM = Math.round(TRAY_BOARD_TOP + (TRAY_SRC_BOARD_BOTTOM - TRAY_SRC_BOARD_TOP) * TRAY_SCALE);
+  const TRAY_HOLD = 2.1;              // сколько секунд показываются бутылки, прежде чем появятся рюмки
+  const TRAY_OFF = 460;               // на сколько пикселей поднос спрятан над экраном
+  const BOTTLE_X = [488, 640, 792];
+  const BOTTLE_SCALE = 1.3;
 
-  function drawBottle(kind, cx, baseY, glow) {
+  function drawBottle(kind, cx, baseY, glow, scale) {
     const b = BOTTLES[kind];
     if (!b) return;
     ctx.save();
     ctx.translate(cx, baseY);
+    if (scale && scale !== 1) ctx.scale(scale, scale);
     // тень на полке
     ctx.save();
     ctx.scale(1, 0.28);
@@ -776,47 +824,64 @@
     txt(vs, x0 + w1, y, f2, b.color, 'left', 'rgba(10,3,14,0.92)', 3.5);
   }
 
+  // сам поднос на цепях: цепи тянем до самого верха экрана, доска — из картинки
+  function drawHangingTray(off) {
+    const s = TRAY_SCALE;
+    if (ready('tray')) {
+      const im = IMG.tray;
+      const dw = Math.round(im.naturalWidth * s);
+      const dh = Math.round(im.naturalHeight * s);
+      const dx = Math.round(640 - dw / 2);
+      const dy = Math.round(TRAY_BOARD_TOP - TRAY_SRC_BOARD_TOP * s) + off;
+      const sliceH = TRAY_CHAIN_SLICE;
+      const sh = Math.max(8, Math.round(sliceH * s));
+      for (let ty = dy - sh; ty > -sh; ty -= sh) {
+        ctx.drawImage(im, 0, 0, im.naturalWidth, sliceH, dx, ty, dw, sh);
+      }
+      ctx.drawImage(im, dx, dy, dw, dh);
+    } else {
+      const bw = 436;
+      const bh = TRAY_BOARD_BOTTOM - TRAY_BOARD_TOP;
+      fillRR(640 - bw / 2, TRAY_BOARD_TOP + off, bw, bh, 10, '#5a3a34', 'rgba(255,220,200,0.35)', 2);
+    }
+  }
+
   function drawBottleTray() {
     if (!S.bottles || !S.bottles.length) return;
-    const t = easeOut(S.trayT || 0);
-    const offY = Math.round(-(TRAY_BOX.h + 16) * (1 - t));
+    const t = easeOut(clamp(S.trayT, 0, 1));
+    const off = Math.round(-TRAY_OFF * (1 - t));
     const pulse = clamp(S.trayPulse || 0, 0, 1);
-    const { x, y, w, h } = TRAY_BOX;
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, y - 2, W, h + 4);
-    ctx.clip();
-    ctx.translate(0, offY);
+    drawHangingTray(off);
 
-    const pg = ctx.createLinearGradient(0, y, 0, y + h);
-    pg.addColorStop(0, 'rgba(22,10,24,0.92)');
-    pg.addColorStop(0.55, 'rgba(32,15,30,0.92)');
-    pg.addColorStop(1, 'rgba(12,6,14,0.94)');
-    fillRR(x, y, w, h, 14, pg, 'rgba(255,170,220,' + (0.42 + 0.5 * pulse).toFixed(3) + ')', 1.6 + pulse);
-    fillRR(x + 6, y + 6, w - 12, h - 12, 10, null, 'rgba(255,190,230,0.16)', 1);
-
-    // полка
-    const shelf = ctx.createLinearGradient(0, TRAY_BASE - 4, 0, TRAY_BASE + 8);
-    shelf.addColorStop(0, '#7a5a66');
-    shelf.addColorStop(0.35, '#4b333e');
-    shelf.addColorStop(1, '#1e1318');
-    fillRR(x + 18, TRAY_BASE - 3, w - 36, 10, 5, shelf, 'rgba(255,215,232,0.45)', 1.2);
-
+    // бутылки стоят на доске
+    const baseY = TRAY_BOARD_TOP + 10 + off;
     for (let i = 0; i < S.bottles.length && i < 3; i += 1) {
       const kind = S.bottles[i];
       const b = BOTTLES[kind];
       if (!b) continue;
       const bx = BOTTLE_X[i];
       if (pulse > 0) {
-        const gl = ctx.createRadialGradient(bx, TRAY_BASE - 30, 4, bx, TRAY_BASE - 30, 52);
-        gl.addColorStop(0, 'rgba(255,255,255,' + (0.32 * pulse).toFixed(3) + ')');
+        const gl = ctx.createRadialGradient(bx, baseY - 44, 4, bx, baseY - 44, 68);
+        gl.addColorStop(0, 'rgba(255,255,255,' + (0.3 * pulse).toFixed(3) + ')');
         gl.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = gl;
-        ctx.fillRect(bx - 56, TRAY_BASE - 86, 112, 100);
+        ctx.fillRect(bx - 72, baseY - 120, 144, 132);
       }
-      drawBottle(kind, bx, TRAY_BASE, pulse);
-      drawBottleLabel(kind, bx, y + h - 12);
+      drawBottle(kind, bx, baseY, pulse, BOTTLE_SCALE);
+      drawBottleLabel(kind, bx, TRAY_BOARD_BOTTOM + 24 + off);
     }
+
+    // награда за стол
+    const reward = tablePayout(S.bottles);
+    const label = 'Награда за стол: +' + reward;
+    const font = F(19, 800);
+    ctx.font = font;
+    const tw = ctx.measureText(label).width;
+    const ic = 15;
+    const startX = 640 - (tw + ic * 2 + 8) / 2;
+    drawOrb(startX + ic, TRAY_BOARD_BOTTOM + 54 + off, ic);
+    txt(label, startX + ic * 2 + 8, TRAY_BOARD_BOTTOM + 61 + off, font, '#ffe08a', 'left', 'rgba(14,6,14,0.95)', 5);
     ctx.restore();
   }
 
@@ -996,8 +1061,15 @@
     }
   }
 
-  // валюта — чёрный шар с фиолетовыми языками и белой улыбкой
+  // валюта — иконка монеты (чёрный шар с фиолетовыми языками и белой улыбкой)
   function drawOrb(x, y, r) {
+    if (ready('coin')) {
+      const im = IMG.coin;
+      const hb = r * 2.16;
+      const wb = hb * im.naturalWidth / im.naturalHeight;
+      ctx.drawImage(im, x - wb / 2, y - hb / 2, wb, hb);
+      return;
+    }
     ctx.save();
     const g = ctx.createRadialGradient(x - r * 0.32, y - r * 0.36, r * 0.12, x, y, r * 1.05);
     g.addColorStop(0, '#3c3542');
@@ -1048,17 +1120,6 @@
     ctx.restore();
   }
 
-  function drawBadge(x, y, r) {
-    ctx.save();
-    ctx.fillStyle = '#141013';
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#f2ece1';
-    ctx.lineWidth = Math.max(1.3, r * 0.16);
-    ctx.stroke();
-    txt('?', x, y + r * 0.44, '900 ' + Math.round(r * 1.35) + 'px Georgia, "Times New Roman", serif', '#f6efe0', 'center');
-    ctx.restore();
-  }
-
   function drawMusicBtn() {
     const cx = 304, cy = 43, r = 19;
     S.hits.music = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
@@ -1090,8 +1151,7 @@
     ctx.fill();
     ctx.restore();
     txt(String(S.coins), 112, 57, FS(40, 700), '#fffdf8', 'center', 'rgba(8,4,10,0.85)', 5);
-    drawOrb(226, 43, 27);
-    drawBadge(250, 20, 11);
+    drawOrb(226, 43, 25);
     drawMusicBtn();
 
     // уровень / раунд / ход
@@ -1216,9 +1276,8 @@
     ctx.fill();
     txt('Замена', r.x + 132, r.y + 46, '900 30px "Segoe UI", Arial, sans-serif', '#ffffff', 'center', 'rgba(150,10,70,0.55)', 4);
     const cost = S.rerollFree ? '0' : String(REROLL_COST);
-    drawOrb(r.x + 96, r.y + 80, 17);
-    drawBadge(r.x + 109, r.y + 65, 7);
-    txt(cost, r.x + 150, r.y + 90, '900 30px "Segoe UI", Arial, sans-serif', '#241018', 'center', 'rgba(255,255,255,0.4)', 3);
+    drawOrb(r.x + 96, r.y + 82, 18);
+    txt(cost, r.x + 150, r.y + 92, '900 30px "Segoe UI", Arial, sans-serif', '#241018', 'center', 'rgba(255,255,255,0.4)', 3);
     ctx.restore();
   }
 
@@ -1335,11 +1394,11 @@
     txt('русская рулетка с алкоголем · бой с mitols', 640, 178, F(22, 700), '#ffe0f0', 'center', 'rgba(10,3,12,0.85)', 5);
 
     const rules = [
-      'Сверху на подносе — три бутылки: они и есть содержимое рюмок (перемешаны).',
+      'Сначала на подносе показывают три бутылки — это содержимое рюмок (перемешаны).',
       'Хеллмот (+1), Хеллтекила (+5), Хеллспиритус (+9). Ты выбираешь рюмку — mitols пьёт одну из оставшихся.',
       `Предел опьянения: у тебя ${YOU_LIMIT}, у mitols — ${MITOLS_LIMIT}. Кто дойдёт до предела — выбывает.`,
-      'Карты: «Проверка», «Охлаждение», «Рай и ад». «Замена» меняет бутылки на подносе.',
-      'Клик по карте — она сразу срабатывает. «Играть» — выбор рюмки. Каждый стакан даёт +1 карту.',
+      'За стол платят монетами: 1+1+1 — 10, 1+1+5 — 25, 5+5+1 — 39: чем крепче стол, тем больше.',
+      'Карты: «Проверка», «Охлаждение», «Рай и ад». «Замена» меняет бутылки. Каждый стакан даёт +1 карту.',
     ];
     fillRR(270, 428, 740, 152, 14, 'rgba(14,6,18,0.78)', 'rgba(255,150,210,0.35)', 1.5);
     rules.forEach((t, i) => txt(t, 640, 456 + i * 25, F(15.5, 600), '#f3dcf0', 'center'));
@@ -1411,12 +1470,18 @@
 
     drawChar();
     redrawBgRegion(0, COUNTER_Y, W, H - COUNTER_Y);
-    drawTray();
+    const trayOnly = S.scene === 'play' && S.phase === 'tray';
+    if (!trayOnly) drawTray();
 
     if (S.scene === 'play') {
-      drawBottleTray();
-      for (let i = 0; i < 3; i += 1) drawGlass(i);
-      drawLabels();
+      if (trayOnly) {
+        // экран подноса: только бутылки, рюмок ещё нет
+        S.hits.glasses = [null, null, null];
+        drawBottleTray();
+      } else {
+        for (let i = 0; i < 3; i += 1) drawGlass(i);
+        drawLabels();
+      }
     } else {
       S.hits.glasses = [null, null, null];
     }
@@ -1476,7 +1541,13 @@
     if (S.flash > 0) S.flash = Math.max(0, S.flash - dt * 1.8);
     if (S.floats.length) S.floats = S.floats.filter((f) => S.now - f.t0 < f.dur);
     if (S.puke) S.puke.t += dt;
-    if (S.trayT < 1) S.trayT = Math.min(1, S.trayT + dt * 2.6);
+    if (S.scene === 'play' && S.phase === 'tray') {
+      if (S.trayT < 1) S.trayT = Math.min(1, S.trayT + dt * 2.8);
+      else {
+        S.trayHold += dt;
+        if (S.trayHold >= TRAY_HOLD) toCards();
+      }
+    } else S.trayT = 0;
     if (S.trayPulse > 0) S.trayPulse = Math.max(0, S.trayPulse - dt * 1.5);
     for (const g of S.glasses) {
       if (!g) continue;
@@ -1537,6 +1608,7 @@
       if (S.hoverBtn === '' && S.hoverCard < 0) {
         for (let i = 0; i < 3; i += 1) if (hit(p.x, p.y, S.hits.glasses[i])) S.hover = i;
       }
+      if (S.phase === 'tray') S.hoverBtn = 'tray';
     }
     const active = S.hover >= 0 || S.hoverCard >= 0 || S.hoverBtn;
     canvas.style.cursor = active ? 'pointer' : 'default';
@@ -1563,6 +1635,7 @@
       return;
     }
     if (hit(p.x, p.y, S.hits.music)) { toggleMusic(); return; }
+    if (S.phase === 'tray') { toCards(); return; }
     if (S.busy) return;
     if (hit(p.x, p.y, S.hits.reroll) && S.hits.reroll.active) { reroll(); return; }
     if (hit(p.x, p.y, S.hits.play) && S.hits.play.active) { toChoose(); return; }
@@ -1588,7 +1661,10 @@
       if ((k === 'Enter' || k === ' ') && S.now - S.overAt > 350) { e.preventDefault(); startGame(); }
       return;
     }
-    if (k === '1' || k === '2' || k === '3') {
+    if (S.phase === 'tray' && (k === 'Enter' || k === ' ')) {
+      e.preventDefault();
+      toCards();
+    } else if (k === '1' || k === '2' || k === '3') {
       e.preventDefault();
       chooseGlass(Number(k) - 1);
     } else if (k === 'z' || k === 'Z' || k === 'я' || k === 'Я') {
@@ -1635,6 +1711,7 @@
     chooseGlass,
     playCard,
     toChoose,
+    toCards,
     reroll,
     toggleMusic,
     show, hide, setVisible,
