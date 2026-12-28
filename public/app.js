@@ -6786,6 +6786,8 @@ const LS_RING = 'kulebaka_ring';
     if (sec === 'achievements') renderAchievementsPane();
     if (sec === 'profile') renderSettingsProfileAch();
     if (sec === 'admin') { renderAdminAll(); loadAdminUsers(); }
+    const swin = els.settingsModal ? els.settingsModal.querySelector('.settings-window') : null;
+    if (swin) swin.classList.toggle('bukhich-wide', sec === 'bukhich');
     if (window.Bukhich) window.Bukhich.setVisible(sec === 'bukhich');
   }
 
@@ -6813,6 +6815,8 @@ const LS_RING = 'kulebaka_ring';
 
   function closeSettings() {
     if (els.settingsModal) els.settingsModal.hidden = true;
+    const swin = els.settingsModal ? els.settingsModal.querySelector('.settings-window') : null;
+    if (swin) swin.classList.remove('bukhich-wide');
     if (window.Bukhich) window.Bukhich.setVisible(false);
     stopCallTest();
     if (state.wheelSpinning) {

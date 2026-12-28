@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="кулебяка">
-  <link rel="stylesheet" href="style.css?v=20261228c">
+  <link rel="stylesheet" href="style.css?v=20261228d">
 </head>
 <body>
   <video id="bg-video-auth" class="bg-video" autoplay muted loop playsinline preload="auto" poster="media/background-poster.jpg" aria-hidden="true" tabindex="-1">
@@ -705,9 +705,12 @@
           </div>
         </div>
         <div class="settings-pane" data-pane="bukhich" hidden>
-          <h2 class="pane-title">Бухич</h2>
+          <div class="bukhich-head">
+            <h2 class="pane-title">Бухич</h2>
+            <button type="button" id="bukhich-full" class="bukhich-full" title="Во весь экран (F)">Во весь экран (F)</button>
+          </div>
           <div class="bukhich-wrap">
-            <canvas id="bukhich-canvas" width="640" height="360" tabindex="0" aria-label="Бухич — русская рулетка с алкоголем"></canvas>
+            <canvas id="bukhich-canvas" width="1280" height="720" tabindex="0" aria-label="Бухич — русская рулетка с алкоголем"></canvas>
           </div>
         </div>
         <div class="settings-pane" data-pane="admin" hidden>
@@ -903,7 +906,7 @@
   </div>
 
   <script src="chess.js"></script>
-  <script src="bukhich.js?v=20261228a"></script>
-  <script src="app.js?v=20261228f"></script>
+  <script src="bukhich.js?v=20261228b"></script>
+  <script src="app.js?v=20261228g"></script>
 </body>
 </html>
