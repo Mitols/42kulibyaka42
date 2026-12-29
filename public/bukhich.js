@@ -42,6 +42,7 @@
   loadImg('board', 'media/bukhich/scoreboard.png?v=1');
   loadImg('trick', 'media/bukhich/trick.png?v=1');
   loadImg('menu', 'media/bukhich/menu.png?v=1');
+  loadImg('esc', 'media/bukhich/esc-btn.png?v=1');
   function ready(k) {
     const im = IMG[k];
     return !!(im && im.complete && im.naturalWidth > 0);
@@ -232,6 +233,7 @@
   // ------------------------------------------------------------ состояние
   const S = {
     scene: 'title', // menu | settings | play | over
+    setFrom: '', // откуда открыты настройки: title | play | over
     phase: 'cards', // tray | cards | aim | anim | puke | over
     visible: false, raf: 0, last: 0, now: 0,
     level: 1, round: 1, turn: 1, coins: START_COINS,
@@ -252,7 +254,7 @@
     floats: [], shake: 0, flash: 0, puke: null,
     over: null, overAt: 0, wins: 0, loses: 0,
     timers: [],
-    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, music: null, trickYes: null, trickNo: null, trickInfo: null, startBtn: null, settingsBtn: null, backBtn: null, fsBtn: null, winBtn: null, volMusic: null, volSfx: null },
+    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, settingsGame: null, trickYes: null, trickNo: null, trickInfo: null, startBtn: null, settingsBtn: null, backBtn: null, fsBtn: null, winBtn: null, volMusic: null, volSfx: null },
   };
 
   try {
@@ -1440,39 +1442,60 @@
     ctx.restore();
   }
 
-  function drawMusicBtn() {
-    const cx = 304, cy = 43, r = 19;
-    S.hits.music = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
-    const hov = S.hoverBtn === 'music';
-    const on = S.musicOn;
-    fillRR(cx - r, cy - r, r * 2, r * 2, r,
-      on ? (hov ? 'rgba(255,120,190,0.45)' : 'rgba(255,110,180,0.25)') : (hov ? 'rgba(80,58,80,0.65)' : 'rgba(30,20,30,0.65)'),
-      on ? 'rgba(255,170,215,0.85)' : 'rgba(160,130,150,0.5)', 1.5);
-    txt('♪', cx, cy + 8, F(22, 800), on ? '#ffe3f2' : 'rgba(220,190,210,0.45)', 'center');
-    if (!on) {
-      ctx.strokeStyle = 'rgba(255,140,170,0.85)';
-      ctx.lineWidth = 2.4;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(cx - 10, cy + 10); ctx.lineTo(cx + 10, cy - 10); ctx.stroke();
+  // кнопка в игре: как на 3-й картинке — прямоугольник с тремя полосками и клавиша «ESC» внизу справа
+  const GAME_SET_BTN = { x: 14, y: 10, w: 184, h: 88 };
+  // координаты внутри esc-btn.png (184×88 = исходник 92×44 ×2): рамка кнопки и плашка ESC
+  const ESC_RECT = { x: 4, y: 4, w: 142, h: 64 };
+  const ESC_BADGE = { x: 118, y: 28, w: 60, h: 54 };
+  function drawGameSettingsBtn() {
+    const r = GAME_SET_BTN;
+    S.hits.settingsGame = { x: r.x, y: r.y, w: r.w, h: r.h };
+    const hov = S.hoverBtn === 'settingsGame';
+    if (ready('esc')) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
+      // прямоугольник с полосками — из картинки, но чуть притемнён под фон игры
+      ctx.globalAlpha = 0.92;
+      ctx.drawImage(IMG.esc, ESC_RECT.x, ESC_RECT.y, ESC_RECT.w, ESC_RECT.h, r.x + ESC_RECT.x, r.y + ESC_RECT.y, ESC_RECT.w, ESC_RECT.h);
+      ctx.globalAlpha = 1;
+      // плашка клавиши ESC — поверх, без тени
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.drawImage(IMG.esc, ESC_BADGE.x, ESC_BADGE.y, ESC_BADGE.w, ESC_BADGE.h, r.x + ESC_BADGE.x, r.y + ESC_BADGE.y, ESC_BADGE.w, ESC_BADGE.h);
+      ctx.restore();
+      if (hov) {
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        fillRR(r.x + ESC_RECT.x + 3, r.y + ESC_RECT.y + 3, ESC_RECT.w - 6, ESC_RECT.h - 6, 6, '#ff3c8c');
+        ctx.restore();
+      }
+    } else {
+      ctx.save();
+      fillRR(r.x + 4, r.y + 6, r.w * 0.62, r.h - 20, 5, 'rgba(9,6,10,0.82)', hov ? 'rgba(255,120,180,0.8)' : 'rgba(120,110,120,0.7)', 1.5);
+      ctx.fillStyle = '#f2eef2';
+      for (let k = 0; k < 3; k += 1) ctx.fillRect(r.x + 34, r.y + 22 + k * 12, 72, 6);
+      fillRR(r.x + r.w - 62, r.y + r.h - 46, 54, 32, 6, '#f2eef2', '#000', 1.5);
+      txt('ESC', r.x + r.w - 35, r.y + r.h - 23, F(19, 900), '#111', 'center');
+      ctx.restore();
     }
   }
 
   function drawTopHud() {
-    // счёт валюты: тёмная полоса с рваными краями, белое число, чёрный шар с «?»
+    // кнопка настроек (ESC) вверху слева
+    drawGameSettingsBtn();
+    // счёт валюты: тёмная полоса с рваными краями, белое число, монета — ниже кнопки настроек
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(0, 20);
-    ctx.lineTo(34, 16); ctx.lineTo(58, 19); ctx.lineTo(86, 15); ctx.lineTo(118, 18); ctx.lineTo(152, 14); ctx.lineTo(196, 17);
-    ctx.lineTo(200, 40);
-    ctx.lineTo(200, 68);
-    ctx.lineTo(168, 71); ctx.lineTo(136, 68); ctx.lineTo(98, 72); ctx.lineTo(60, 69); ctx.lineTo(28, 72); ctx.lineTo(0, 68);
+    ctx.moveTo(0, 98);
+    ctx.lineTo(34, 94); ctx.lineTo(58, 97); ctx.lineTo(86, 93); ctx.lineTo(118, 96); ctx.lineTo(152, 92); ctx.lineTo(196, 95);
+    ctx.lineTo(200, 118);
+    ctx.lineTo(200, 146);
+    ctx.lineTo(168, 149); ctx.lineTo(136, 146); ctx.lineTo(98, 150); ctx.lineTo(60, 147); ctx.lineTo(28, 150); ctx.lineTo(0, 146);
     ctx.closePath();
     ctx.fillStyle = 'rgba(9,7,11,0.78)';
     ctx.fill();
     ctx.restore();
-    txt(String(S.coins), 112, 57, FS(40, 700), '#fffdf8', 'center', 'rgba(8,4,10,0.85)', 5);
-    drawOrb(226, 43, 25);
-    drawMusicBtn();
+    txt(String(S.coins), 112, 135, FS(40, 700), '#fffdf8', 'center', 'rgba(8,4,10,0.85)', 5);
+    drawOrb(226, 121, 25);
 
     // уровень / раунд / ход
     const g2 = ctx.createLinearGradient(W, 0, W - 280, 0);
@@ -1878,11 +1901,12 @@
       ctx.fillRect(0, 0, W, H);
     }
     // лёгкое затемнение под кнопками
-    const g = ctx.createLinearGradient(0, 360, 0, H);
+    const g = ctx.createLinearGradient(0, 300, 0, H);
     g.addColorStop(0, 'rgba(6,3,8,0)');
-    g.addColorStop(1, 'rgba(6,3,8,0.55)');
+    g.addColorStop(0.55, 'rgba(6,3,8,0.5)');
+    g.addColorStop(1, 'rgba(6,3,8,0.8)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 360, W, H - 360);
+    ctx.fillRect(0, 300, W, H - 300);
 
     const btn = (r, name, label, primary) => {
       S.hits[name] = r;
@@ -1902,8 +1926,8 @@
       txt(label, r.x + r.w / 2, r.y + r.h / 2 + (primary ? 9 : 8), primary ? '900 26px "Segoe UI", Arial, sans-serif' : F(22, 800), primary ? '#fff' : '#ffe6f0', 'center', primary ? 'rgba(90,10,40,0.65)' : 'rgba(10,4,12,0.7)', primary ? 4 : 3);
     };
     const bw = 320, bh = 66;
-    btn({ x: 640 - bw / 2, y: 556, w: bw, h: bh }, 'startBtn', 'Начать игру', true);
-    btn({ x: 640 - bw / 2, y: 632, w: bw, h: 56 }, 'settingsBtn', 'Настройки', false);
+    btn({ x: 640 - bw / 2, y: 366, w: bw, h: bh }, 'startBtn', 'Начать игру', true);
+    btn({ x: 640 - bw / 2, y: 446, w: bw, h: 56 }, 'settingsBtn', 'Настройки', false);
   }
 
   // экран «Настройки» из меню: громкость музыки и звуков, режим экрана
@@ -2008,10 +2032,10 @@
       S.hits.reroll = null; S.hits.play = null; S.hits.again = null;
       S.hits.start = null; S.hits.trickYes = null; S.hits.trickNo = null; S.hits.trickInfo = null;
       if (S.scene === 'title') {
-        S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.backBtn = null; S.hits.volMusic = null; S.hits.volSfx = null;
+        S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.backBtn = null; S.hits.volMusic = null; S.hits.volSfx = null; S.hits.settingsGame = null;
         drawTitle();
       } else {
-        S.hits.startBtn = null; S.hits.settingsBtn = null;
+        S.hits.startBtn = null; S.hits.settingsBtn = null; S.hits.settingsGame = null;
         drawTitle();
         drawSettings();
       }
@@ -2050,13 +2074,13 @@
     if (trickOn) {
       S.hits.cards = [];
       S.hits.reroll = null; S.hits.play = null; S.hits.checkHand = null;
-      S.hits.checkHand = null;
       drawTrickScreen();
       S.hits.trickYes = null; S.hits.trickNo = null; S.hits.trickInfo = null;
       ctx.restore();
       // кнопки окна — поверх (не трясутся вместе со сценой при shake)
       ctx.save();
       drawTrickButtons();
+      drawGameSettingsBtn();
       ctx.restore();
     } else {
       drawFloats();
@@ -2156,7 +2180,7 @@
   }
   function hide() {
     S.visible = false;
-    if (S.scene === 'settings') S.scene = 'title';
+    if (S.scene === 'settings') { S.scene = (S.setFrom === 'play' || S.setFrom === 'over') ? S.setFrom : 'title'; S.setFrom = ''; }
     S.hover = -1; S.hoverCard = -1; S.hoverBtn = ''; S.hoverBottle = -1; S.flipT = 0;
     musicStop();
     if (wrap && document.fullscreenElement === wrap) {
@@ -2190,7 +2214,7 @@
     } else if (S.scene === 'over') {
       if (hit(p.x, p.y, S.hits.again)) S.hoverBtn = 'again';
     } else if (S.scene === 'play') {
-      if (hit(p.x, p.y, S.hits.music)) S.hoverBtn = 'music';
+      if (hit(p.x, p.y, S.hits.settingsGame)) S.hoverBtn = 'settingsGame';
       else if (S.phase === 'trick') {
         if (hit(p.x, p.y, S.hits.trickYes) && S.hits.trickYes.active) S.hoverBtn = 'trickYes';
         else if (hit(p.x, p.y, S.hits.trickNo) && S.hits.trickNo.active) S.hoverBtn = 'trickNo';
@@ -2260,11 +2284,11 @@
     const p = cpos(e);
     if (S.scene === 'title') {
       if (hit(p.x, p.y, S.hits.startBtn)) { sfx.click(); startGame(); }
-      else if (hit(p.x, p.y, S.hits.settingsBtn)) { sfx.click(); S.scene = 'settings'; S.hoverBtn = ''; }
+      else if (hit(p.x, p.y, S.hits.settingsBtn)) { sfx.click(); S.setFrom = 'title'; S.scene = 'settings'; S.hoverBtn = ''; }
       return;
     }
     if (S.scene === 'settings') {
-      if (hit(p.x, p.y, S.hits.backBtn)) { sfx.click(); S.scene = 'title'; S.hoverBtn = ''; return; }
+      if (hit(p.x, p.y, S.hits.backBtn)) { sfx.click(); S.scene = (S.setFrom === 'play' || S.setFrom === 'over') ? S.setFrom : 'title'; S.setFrom = ''; S.hoverBtn = ''; return; }
       if (hit(p.x, p.y, S.hits.fsBtn)) { enterFullscreen(); return; }
       if (hit(p.x, p.y, S.hits.winBtn)) { exitFullscreen(); return; }
       const setVol = (r, key) => {
@@ -2281,7 +2305,7 @@
       if (hit(p.x, p.y, S.hits.again) && S.now - S.overAt > 250) startGame();
       return;
     }
-    if (hit(p.x, p.y, S.hits.music)) { toggleMusic(); return; }
+    if (hit(p.x, p.y, S.hits.settingsGame)) { sfx.click(); S.setFrom = 'play'; S.scene = 'settings'; S.hoverBtn = ''; return; }
     if (S.phase === 'trick') {
       if (hit(p.x, p.y, S.hits.trickYes) && S.hits.trickYes.active) { acceptTrick(); return; }
       if (hit(p.x, p.y, S.hits.trickNo) && S.hits.trickNo.active) { rerollTrick(); return; }
@@ -2326,7 +2350,7 @@
       return;
     }
     if (S.scene === 'settings') {
-      if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); S.scene = 'title'; }
+      if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); S.scene = (S.setFrom === 'play' || S.setFrom === 'over') ? S.setFrom : 'title'; S.setFrom = ''; }
       return;
     }
     if (S.scene === 'over') {
@@ -2405,7 +2429,7 @@
     toggleFullscreen: toggleFs,
     musicState: () => ({ on: S.musicOn, vol: S.musicVol, sfxVol: S.sfxVol, paused: bgm.paused, ready: bgm.readyState, src: bgm.currentSrc, t: bgm.currentTime }),
     setVolume,
-    toMenu: () => { S.scene = 'title'; },
+    toMenu: () => { S.scene = 'title'; S.setFrom = ''; },
     openSettings: () => { if (S.scene === 'title' || S.scene === 'settings') S.scene = 'settings'; },
     hits: () => S.hits,
   };
