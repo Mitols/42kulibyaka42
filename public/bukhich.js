@@ -40,6 +40,8 @@
   loadImg('b_satan', 'media/bukhich/bott-satan.webp?v=1');
   loadImg('b_milk', 'media/bukhich/bott-milk.png?v=1');
   loadImg('board', 'media/bukhich/scoreboard.png?v=1');
+  loadImg('trick', 'media/bukhich/trick.png?v=1');
+  loadImg('b_water', 'media/bukhich/bott-water.png?v=1');
   function ready(k) {
     const im = IMG[k];
     return !!(im && im.complete && im.naturalWidth > 0);
@@ -185,7 +187,33 @@
       name: 'Молоко', value: -3, color: '#eaf4ff', card: null,
       desc: '−3 к опьянению. Случайно не выпадает — только в испытании mitols или через карту «Рай и ад».',
     },
+    water: {
+      name: 'Вода', value: -3, color: '#9fd8ff', card: null,
+      desc: '−3 к опьянению. Появляется на подносе только при трюке mitols «Армагеддон» (вместе с Хеллспиритусом).',
+    },
   };
+
+  // ------------------------------------------------------------ трюки mitols
+  // Активируются автоматически: каждые 3 рюмки, которые выпивает mitols, перед подносом
+  // показывается окно с трюком; его можно принять или заменить за монеты (цена растёт, как при замене бутылок).
+  const TRICKS = {
+    double: {
+      name: 'Дабл',
+      desc: 'Получаемые и тратимые монеты, а также крепость напитков увеличиваются в 2 раза. Прогресс до активации трюка mitols также увеличивается в 2 раза.',
+    },
+    fog: { name: 'Туман в голове', desc: 'Добавляет 20 к требованиям для карт.' },
+    armageddon: { name: 'Армагеддон', desc: 'Среди бутылок остаются только Вода и Хеллспиритус. Крепость по умолчанию −3 и 9.' },
+    limit: { name: 'Ограничение', desc: 'Запрещает играть некоторые карты.' },
+    tax: { name: 'Налог на трюки', desc: 'Тратятся 100 монет при розыгрыше карты.' },
+    sudden: { name: 'Внезапная смерть', desc: 'Среди бутылок остаются только напитки крепостью 5 и выше.' },
+    decree: { name: 'Указ демона', desc: 'Опьянение Фамм снижается на крепость выпитого напитка.' },
+  };
+  const TRICK_KEYS = Object.keys(TRICKS);
+  const TRICK_EVERY = 3;          // каждые 3 рюмки mitols
+  const TRICK_FIRST_COST = 10;    // первая замена трюка
+  const TRICK_TAX = 100;          // налог на трюки при розыгрыше карты
+  const FOG_REQ = 20;             // туман в голове: +20 к требованиям карт
+  const RESTRICTED_CARDS = ['double', 'bell', 'bless']; // «Ограничение» запрещает играть эти карты
   // случайные наборы бутылок для подноса: чаще три разные бутылки, иногда с повтором
   const TRAY_KINDS = ['hellmot', 'tequila', 'spirit', 'lucifer', 'belfegor', 'mammon', 'satan'];
   const TRAY_WEIGHTS = { hellmot: 1.0, tequila: 1.6, spirit: 1.1, lucifer: 1.2, belfegor: 1.2, mammon: 1.3, satan: 1.3 };
@@ -220,13 +248,15 @@
     aimCard: false, afterDiscard: null,
     rerollFree: true,
     busy: false,
+    tricks: [], drinkCount: 0, trickAt: TRICK_EVERY, trickCost: TRICK_FIRST_COST, offered: null, trickT: 0,
+    peekTrick: false,
     dialog: '',
     expr: 'grin', exprUntil: 0,
     musicOn: true,
     floats: [], shake: 0, flash: 0, puke: null,
     over: null, overAt: 0, wins: 0, loses: 0,
     timers: [],
-    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, music: null },
+    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, music: null, trickYes: null, trickNo: null, trickInfo: null },
   };
 
   try { if (localStorage.getItem('kulebaka_bukhich_music') === '0') S.musicOn = false; } catch (e) { /* ignore */ }
@@ -265,7 +295,7 @@
   }
   function makeGlass(kind) {
     return {
-      kind, value: BOTTLES[kind].value,
+      kind, value: BOTTLES[kind].value * valMul(),
       taken: false, revealed: false, boost: 1,
       anim: 0, animWho: '', pop: 0, seed: Math.random(),
     };
@@ -280,10 +310,34 @@
     }
     return list[list.length - 1];
   }
+  // активные трюки mitols
+  function hasTrick(k) { return S.tricks.indexOf(k) >= 0; }
+  // множитель крепости от трюка «Дабл»
+  function valMul() { return hasTrick('double') ? 2 : 1; }
+  // множитель монет от трюка «Дабл»
+  function coinMul() { return hasTrick('double') ? 2 : 1; }
+  // требование опьянения для карты с учётом «Тумана в голове»
+  function cardReq(def) { return def.req + (hasTrick('fog') ? FOG_REQ : 0); }
+  // какие карты запрещены трюком «Ограничение»
+  function cardRestricted(id) { return hasTrick('limit') && RESTRICTED_CARDS.indexOf(id) >= 0; }
+
+  // пул бутылок для подноса с учётом трюков «Армагеддон» и «Внезапная смерть»
+  function trayPool() {
+    if (hasTrick('armageddon')) return ['water', 'spirit'];
+    if (hasTrick('sudden')) return TRAY_KINDS.filter((k) => BOTTLES[k].value >= 5);
+    return TRAY_KINDS.slice();
+  }
   // случайный набор из трёх бутылок для подноса
   function rollTray() {
-    const all = TRAY_KINDS.slice();
+    const all = trayPool().slice();
+    if (all.length === 0) return [wpickBottle(TRAY_KINDS), wpickBottle(TRAY_KINDS), wpickBottle(TRAY_KINDS)];
+    if (all.length === 1) return [all[0], all[0], all[0]];
     if (Math.random() < 0.8) {
+      if (all.length === 2) {
+        const a = wpickBottle(all);
+        const b = all[0] === a ? all[1] : all[0];
+        return [a, b, wpickBottle(all)];
+      }
       const a = wpickBottle(all);
       const b = wpickBottle(all.filter((k) => k !== a));
       const c = wpickBottle(all.filter((k) => k !== a && k !== b));
@@ -312,7 +366,7 @@
   function tablePayout(bottles) {
     const sum = tableSum(bottles);
     if (!sum) return 0;
-    return Math.round((29 * sum - 7) / 8);
+    return Math.round((29 * sum - 7) / 8) * coinMul();
   }
   function tableLine(bottles) {
     const vals = (bottles || []).map((k) => (BOTTLES[k] ? BOTTLES[k].value : 0));
@@ -329,6 +383,7 @@
     S.over = null; S.floats = []; S.puke = null;
     S.shake = 0; S.flash = 0; S.sel = -1;
     S.expr = 'grin'; S.exprUntil = 0; S.lastReward = 0; S.afterDiscard = null; S.hoverBottle = -1; S.flipT = 0;
+    S.tricks = []; S.drinkCount = 0; S.trickAt = TRICK_EVERY; S.trickCost = TRICK_FIRST_COST; S.offered = null; S.trickT = 0; S.peekTrick = false;
     S.scene = 'play';
     newTurn(true);
     say('Смотри, что на подносе: можно заменить или жать «Играть».');
@@ -340,13 +395,73 @@
     S.aimCard = false;
     S.sel = -1; S.rerollFree = true; S.busy = false;
     S.hover = -1; S.hoverCard = -1; S.hoverBottle = -1; S.hoverGlass = -1; S.flipT = 0; S.afterDiscard = null; S.peekHand = false;
-    S.phase = 'tray';
-    S.trayT = 0;
     if (!first) {
       const base = pick(['Твой ход.', 'Ещё по одной?', 'Не тяни.', 'Смелее.', 'Рюмки ждут.']);
       say(S.lastReward ? base + ' За стол +' + S.lastReward + ' монет.' : base);
       S.lastReward = 0;
     }
+    // трюк mitols: каждые 3 выпитые ею рюмки — окно с трюком ПЕРЕД показом бутылок
+    if (S.drinkCount >= S.trickAt) {
+      offerTrick();
+      return;
+    }
+    S.phase = 'tray';
+    S.trayT = 0;
+  }
+
+  // ------------------------------------------------------------ окно трюка mitols
+  function offerTrick() {
+    S.offered = pickAvailableTrick();
+    S.phase = 'trick';
+    S.trickT = 0;
+    S.peekTrick = false;
+    S.busy = false;
+    S.hover = -1; S.hoverCard = -1; S.hoverBottle = -1; S.hoverGlass = -1; S.flipT = 0;
+    sfx.bell();
+    say('Трюк mitols: ' + TRICKS[S.offered].name + ' — прими или замени за монеты.');
+  }
+
+  // случайный трюк, не повторяющий уже активные
+  function pickAvailableTrick() {
+    let pool = TRICK_KEYS.filter((k) => S.tricks.indexOf(k) < 0);
+    if (!pool.length) pool = TRICK_KEYS.slice();
+    return pick(pool);
+  }
+
+  // принять предложенный трюк
+  function acceptTrick() {
+    if (S.scene !== 'play' || S.phase !== 'trick' || !S.offered) return;
+    S.tricks.push(S.offered);
+    S.offered = null;
+    S.drinkCount = 0;
+    S.trickAt = TRICK_EVERY;
+    sfx.click();
+    beginTrayAfterTrick();
+  }
+
+  // заменить предложенный трюк за монеты (цена растёт после каждой замены)
+  function rerollTrick() {
+    if (S.scene !== 'play' || S.phase !== 'trick' || !S.offered) return;
+    if (S.coins < S.trickCost) { say('Не хватает монет на замену трюка (' + S.trickCost + ').'); return; }
+    S.coins -= S.trickCost * coinMul();
+    S.trickCost += TRICK_FIRST_COST;
+    // новый трюк — другой, не из уже активных и не тот же самый
+    let pool = TRICK_KEYS.filter((k) => S.tricks.indexOf(k) < 0 && k !== S.offered);
+    if (!pool.length) pool = TRICK_KEYS.filter((k) => k !== S.offered);
+    S.offered = pick(pool);
+    S.trickT = 0;
+    sfx.reload();
+    say('Замена трюка: ' + TRICKS[S.offered].name + '.');
+  }
+
+  // после принятого трюка — поднос с бутылками (уже с учётом новых правил)
+  function beginTrayAfterTrick() {
+    S.glasses = rollSet();
+    S.phase = 'tray';
+    S.trayT = 0;
+    S.busy = false;
+    S.hover = -1; S.hoverCard = -1; S.hoverBottle = -1; S.hoverGlass = -1; S.flipT = 0; S.peekHand = false;
+    say('Твой ход. Можно заменить бутылки или жать «Играть».');
   }
 
   // после подноса с бутылками — на стол ставят рюмки
@@ -381,9 +496,19 @@
     if (!id) return;
     const def = CARDS[id];
     if (!def) return;
-    if (S.you.drunk < def.req) {
-      say(`Недостаточно опьянения: для «${def.name}» нужно ${def.req}, а у тебя ${S.you.drunk}.`);
+    if (cardRestricted(id)) {
+      say(`Трюк mitols «Ограничение» запрещает играть карту «${def.name}».`);
       return;
+    }
+    const req = cardReq(def);
+    if (S.you.drunk < req) {
+      say(`Недостаточно опьянения: для «${def.name}» нужно ${req}, а у тебя ${S.you.drunk}.`);
+      return;
+    }
+    if (hasTrick('tax')) {
+      if (S.coins < TRICK_TAX) { say('Налог на трюки: нужны ' + TRICK_TAX + ' монет, чтобы разыграть карту.'); return; }
+      S.coins -= TRICK_TAX;
+      float('−' + TRICK_TAX, 112, 100, '#ff9a9a');
     }
     if (id === 'check') {
       const hidden = [];
@@ -601,13 +726,21 @@
     after(520, () => {
       if (S.scene !== 'play') return;
       if (who === 'you') {
-        S.you.drunk = Math.max(0, S.you.drunk + raw);
-        float(signed(raw), 1185, 205, raw >= 0 ? '#8fe9ff' : '#9fe8a0');
+        if (hasTrick('decree') && raw > 0) {
+          // «Указ демона»: опьянение Фамм снижается на крепость выпитого напитка
+          S.you.drunk = Math.max(0, S.you.drunk - raw);
+          float('−' + raw, 1185, 205, '#9fe8a0');
+        } else {
+          S.you.drunk = Math.max(0, S.you.drunk + raw);
+          float(signed(raw), 1185, 205, raw >= 0 ? '#8fe9ff' : '#9fe8a0');
+        }
         sfx.gulp();
         S.flash = Math.min(0.55, 0.1 + Math.abs(raw) * 0.035);
         // карта даётся за то, какой тип выпивки выпит
         const got = giveCardsFor(g.kind);
-        let msg = `Ты выпиваешь ${drinkName(g)} (${signed(raw)}). Твоё опьянение: ${S.you.drunk}/${S.you.limit}.`;
+        let msg = hasTrick('decree') && raw > 0
+          ? `Ты выпиваешь ${drinkName(g)} (${signed(raw)}), но «Указ демона» снижает опьянение на ${raw}: ${S.you.drunk}/${S.you.limit}.`
+          : `Ты выпиваешь ${drinkName(g)} (${signed(raw)}). Твоё опьянение: ${S.you.drunk}/${S.you.limit}.`;
         if (got.length) msg += ' Получено: ' + got.map((id) => '«' + CARDS[id].name + '»').join(', ') + '.';
         say(msg);
         if (raw < 0) react('angry', 1800);
@@ -615,6 +748,7 @@
         else react('grin', 1500);
       } else {
         S.mitols.drunk = Math.max(0, S.mitols.drunk + raw);
+        S.drinkCount += hasTrick('double') ? 2 : 1;
         float(signed(raw), 1085, 165, raw >= 0 ? '#ff7ab8' : '#9fe8a0');
         say(`mitols выпивает ${drinkName(g)} (${signed(raw)}). Его опьянение: ${S.mitols.drunk}/${S.mitols.limit}.`);
         sfx.gulp();
@@ -724,8 +858,10 @@
     if (S.scene !== 'play' || S.busy) return;
     if (S.phase !== 'cards' && S.phase !== 'tray') return;
     if (!S.rerollFree) {
-      if (S.coins < REROLL_COST) { say('Не хватает монет на замену бутылок.'); return; }
-      S.coins -= REROLL_COST;
+      const cost = REROLL_COST * coinMul();
+      if (S.coins < cost) { say('Не хватает монет на замену бутылок.'); return; }
+      S.coins -= cost;
+      if (cost > REROLL_COST) float('−' + cost, 112, 100, '#ff9a9a');
     }
     S.rerollFree = false;
     S.glasses = rollSet();
@@ -933,7 +1069,7 @@
     const b = BOTTLES[kind];
     if (!b) return;
     const ns = b.name;
-    const vs = '(' + b.value + ')';
+    const vs = '(' + (b.value * valMul()) + ')';
     const f1 = F(11.5, 700), f2 = F(12.5, 900);
     ctx.font = f1;
     const w1 = ctx.measureText(ns + ' ').width;
@@ -1022,7 +1158,7 @@
     fillRR(rx, ry, rw, rh, 3, rg);
     txt('Бонус за челлендж', 640, ry + 20, F(15, 800), '#ffffff', 'center', 'rgba(120,10,60,0.6)', 3);
     // расшифровка
-    const vals = S.bottles.map((k) => (BOTTLES[k] ? BOTTLES[k].value : 0));
+    const vals = S.bottles.map((k) => (BOTTLES[k] ? BOTTLES[k].value * valMul() : 0));
     txt('Базовые очки: ' + vals.join(' + ') + ' = ' + sum, px + 26, py + 48, F(17, 700), '#fff3fb', 'left', 'rgba(10,3,12,0.8)', 3);
     txt('Надбавка за крепость: +' + bonus, px + 26, py + 73, F(17, 700), '#fff3fb', 'left', 'rgba(10,3,12,0.8)', 3);
     txt('выплатят после нажатия «Играть»', px + 26, py + 102, F(12.5, 600), 'rgba(255,225,240,0.6)', 'left');
@@ -1448,7 +1584,101 @@
     col(bx + 77, 'mitols', S.mitols, '#ff9ecf');
     col(bx + 177, 'Ты', S.you, '#9fe8a0');
 
+    // прогресс трюка mitols
+    txt('трюк mitols ' + Math.min(S.drinkCount, S.trickAt) + '/' + S.trickAt, bx + bw - 14, by + bh - 12, F(12, 700), 'rgba(255,225,235,0.6)', 'right');
     ctx.restore();
+  }
+
+  // окно «Трюк mitols»: показывается перед подносом (фаза trick)
+  const TRICK_BOX = { x: 144, y: 86, w: 992, h: 486 };
+  const TRICK_YES = { x: 420, y: 596, w: 200, h: 54 };
+  const TRICK_NO = { x: 660, y: 596, w: 200, h: 54 };
+  const TRICK_INFO = { x: 1092, y: 606, w: 44, h: 44 };
+
+  function wrapTextLines(text, maxW, font, maxLines) {
+    if (typeof wrapLines === 'function') return wrapLines(text, maxW, font).slice(0, maxLines || 4);
+    return [String(text)];
+  }
+
+  function drawTrickButtons() {
+    const T = S.offered ? TRICKS[S.offered] : null;
+    if (!T) return;
+    const cost = S.trickCost * coinMul();
+    const canPay = S.coins >= cost;
+    S.hits.trickInfo = { ...TRICK_INFO, active: true };
+    S.hits.trickYes = { ...TRICK_YES, active: true };
+    S.hits.trickNo = { ...TRICK_NO, active: canPay };
+    const btn = (r, label, sub, primary, hovName, disabled) => {
+      const hov = S.hoverBtn === hovName && !disabled;
+      const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+      if (primary) { g.addColorStop(0, hov ? '#ff77ae' : '#ee4a8d'); g.addColorStop(1, hov ? '#d62d70' : '#a81c58'); }
+      else { g.addColorStop(0, hov ? '#3a2a3e' : '#241a28'); g.addColorStop(1, hov ? '#2a1e2e' : '#18111c'); }
+      fillRR(r.x, r.y, r.w, r.h, 14, g, primary ? '#ffd166' : 'rgba(255,190,220,0.4)', 2);
+      txt(label, r.x + r.w / 2, r.y + (sub ? 26 : 34), F(19, 800), disabled ? 'rgba(255,230,240,0.45)' : (primary ? '#fff' : '#ffe6f0'), 'center', primary && !disabled ? 'rgba(60,8,30,0.55)' : null, 3);
+      if (sub) txt(sub, r.x + r.w / 2, r.y + 44, F(12.5, 700), disabled ? 'rgba(255,200,210,0.55)' : (primary ? 'rgba(255,255,255,0.9)' : 'rgba(255,225,240,0.75)'), 'center');
+    };
+    btn(TRICK_YES, 'Принять', 'кнопка Enter', true, 'trickYes', false);
+    btn(TRICK_NO, 'Заменить', canPay ? ('цена ' + cost + ' монет · Z') : ('нужно ' + cost + ', не хватает'), false, 'trickNo', !canPay);
+    // значок «?» — справка по всем трюкам
+    const ir = TRICK_INFO;
+    ctx.beginPath(); ctx.arc(ir.x + ir.w / 2, ir.y + ir.h / 2, ir.w / 2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(40,26,46,0.95)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,190,220,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+    txt('?', ir.x + ir.w / 2, ir.y + 32, '900 26px Georgia, serif', '#ffe6f0', 'center');
+    // сводка прогресса и активных трюков
+    const prog = Math.min(S.drinkCount, S.trickAt) + '/' + S.trickAt;
+    txt('Рюмок mitols для следующего трюка: ' + prog + '  ·  монет: ' + S.coins, 640, TRICK_BOX.y + 392, F(13.5, 600), 'rgba(255,230,240,0.72)', 'center');
+    const act = S.tricks.length ? ('Активные трюки: ' + S.tricks.map((k) => TRICKS[k].name).join(', ')) : 'Активных трюков пока нет';
+    txt(act, 640, TRICK_BOX.y + 420, F(13.5, 600), 'rgba(255,230,240,0.6)', 'center');
+    if (S.peekTrick) drawTrickInfo();
+  }
+
+  // справка по всем трюкам mitols (кнопка «?»)
+  function drawTrickInfo() {
+    const px = 300, py = 96, pw = 680, ph = 528;
+    fillRR(px, py, pw, ph, 16, 'rgba(18,9,20,0.97)', 'rgba(255,170,220,0.5)', 2);
+    txt('Трюки mitols', px + pw / 2, py + 38, F(22, 800), '#ffe6c9', 'center');
+    txt('Активируются автоматически: каждые 3 рюмки mitols — окно с трюком перед подносом.', px + pw / 2, py + 62, F(13, 600), 'rgba(255,225,240,0.7)', 'center');
+    let y = py + 92;
+    for (const k of TRICK_KEYS) {
+      const on = S.tricks.indexOf(k) >= 0;
+      txt((on ? '✓ ' : '· ') + TRICKS[k].name, px + 24, y, F(15, 800), on ? '#9fe8a0' : '#ffd9ea', 'left');
+      const df = F(12.5, 600);
+      const lines = wrapTextLines(TRICKS[k].desc, pw - 90, df, 3);
+      lines.forEach((ln, j) => txt(ln, px + 46, y + 17 + j * 16, df, '#ead7e6', 'left'));
+      y += 20 + lines.length * 16 + 8;
+    }
+    txt('клик — закрыть', px + pw / 2, py + ph - 16, F(12, 600), 'rgba(255,225,240,0.5)', 'center');
+  }
+
+  // фон-таблица и текст окна (без кнопок)
+  function drawTrickScreen() {
+    const T = S.offered ? TRICKS[S.offered] : null;
+    if (!T) return;
+    const { x: bx, y: by, w: bw, h: bh } = TRICK_BOX;
+    ctx.fillStyle = 'rgba(6,3,8,0.62)';
+    ctx.fillRect(0, 0, W, H);
+    if (ready('trick')) ctx.drawImage(IMG.trick, bx, by, bw, bh);
+    else fillRR(bx, by, bw, bh, 12, 'rgba(34,34,38,0.95)', 'rgba(255,255,255,0.12)', 2);
+    // затемнение сцены и сверху ничего лишнего: заголовок, лента, описание
+    txt('Трюк mitols', 640, by + 92, F(26, 800), '#f2f2f2', 'center', 'rgba(10,6,12,0.8)', 3);
+    const rw = 520, rh = 50, rx = 640 - rw / 2, ry = by + 148;
+    const rg = ctx.createLinearGradient(0, ry, 0, ry + rh);
+    rg.addColorStop(0, '#ff5ea8');
+    rg.addColorStop(1, '#e82f80');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(rx - 14, ry + 8); ctx.lineTo(rx + 8, ry + 2); ctx.lineTo(rx + 4, ry + rh - 4); ctx.lineTo(rx - 12, ry + rh - 12); ctx.lineTo(rx - 5, ry + rh / 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(rx + rw + 14, ry + 8); ctx.lineTo(rx + rw - 8, ry + 2); ctx.lineTo(rx + rw - 4, ry + rh - 4); ctx.lineTo(rx + rw + 12, ry + rh - 12); ctx.lineTo(rx + rw + 5, ry + rh / 2); ctx.closePath(); ctx.fill();
+    ctx.fillRect(rx, ry, rw, rh);
+    txt(T.name, 640, ry + 34, '900 28px Georgia, "Times New Roman", serif', '#1a0b12', 'center', 'rgba(255,200,225,0.5)', 2);
+    const dfont = F(19, 600);
+    const lines = wrapTextLines(T.desc, bw - 180, dfont, 4);
+    lines.forEach((ln, k) => {
+      txt(ln, 640, ry + 110 + k * 27, dfont, '#f0e8ec', 'center', 'rgba(8,5,10,0.75)', 3);
+    });
+    // повтор подписи «Трюк mitols» внизу — нет: только кнопки
   }
 
   // кнопка «Проверить руку» под доской: есть только на экране подноса (пока показывают бутылки)
@@ -1559,7 +1789,9 @@
   function drawCardFace(id, cx, cy, idx, hovered, active, compact) {
     const def = CARDS[id];
     const w = 110, h = 138;
-    const playable = S.you.drunk >= def.req;
+    const restricted = cardRestricted(id);
+    const reqV = cardReq(def);
+    const playable = !restricted && S.you.drunk >= reqV;
     const x = cx - w / 2;
     const y = cy - h / 2 - (hovered ? 14 : 0);
     if (idx >= 0) S.hits.cards[idx] = active ? { x, y, w, h, idx } : { x, y, w, h, idx, off: true };
@@ -1570,7 +1802,7 @@
     g.addColorStop(0, '#41162a');
     g.addColorStop(0.55, '#2a0d1c');
     g.addColorStop(1, '#180710');
-    fillRR(x, y, w, h, 12, g, hovered ? '#ffd166' : playable ? '#e8b46a' : '#7c5a4a', hovered ? 2.4 : 1.8);
+    fillRR(x, y, w, h, 12, g, hovered ? '#ffd166' : restricted ? '#ff6f7f' : playable ? '#e8b46a' : '#7c5a4a', hovered ? 2.4 : 1.8);
     ctx.shadowBlur = 0;
     fillRR(x + 5, y + 5, w - 10, h - 10, 8, null, 'rgba(255,190,130,0.26)', 1);
     const nfont = F(13, 800);
@@ -1590,7 +1822,7 @@
     dls.forEach((ln, k) => {
       txt(ln, x + 11, dy + 14 + k * 11.5, dfont, playable ? '#d9b3c2' : '#8d727c', 'left');
     });
-    txt(compact ? ('Нужно: ' + def.req) : ('Нужно опьянение: ' + def.req), cx, y + h - 12, F(compact ? 10.5 : 11, 800), playable ? '#9fe8a0' : '#ff8a9a', 'center');
+    txt(restricted ? 'Запрещено трюком' : (compact ? ('Нужно: ' + reqV) : ('Нужно опьянение: ' + reqV)), cx, y + h - 12, F(compact ? 10.5 : 11, 800), restricted ? '#ff8a9a' : (playable ? '#9fe8a0' : '#ff8a9a'), 'center', restricted ? null : null);
     ctx.restore();
   }
 
@@ -1619,8 +1851,10 @@
     lines.forEach((ln, k) => {
       txt(ln, px + 16, py + 54 + k * 18, dfont, '#f0dbe8', 'left');
     });
-    const ok = S.you.drunk >= def.req;
-    txt('Нужно опьянение: ' + def.req + ' (не тратится)', px + 16, py + ph - 16, F(13, 700), ok ? '#9fe8a0' : '#ff8a9a', 'left');
+    const restricted = cardRestricted(S.hand[S.hoverCard]);
+    const reqV = cardReq(def);
+    const ok = S.you.drunk >= reqV;
+    txt(restricted ? 'Запрещено трюком «Ограничение»' : ('Нужно опьянение: ' + reqV + ' (не тратится)'), px + 16, py + ph - 16, F(13, 700), (!restricted && ok) ? '#9fe8a0' : '#ff8a9a', 'left');
   }
 
   function drawFloats() {
@@ -1663,7 +1897,7 @@
       'Спирты: Хеллмот +1, Хеллтекила +5, Хеллспиритус +9, Люцифабсент +1, Бельфемёд +1, Мамонтро +5, Сатаводка +5.',
       'Карту даёт выпитый стакан: база — «Проверка», «Две руки», «Охлаждение»; особые бутылки — своя карта + базовая.',
       'В руке до 5 карт: лишние выкидываешь кликом. За стол платят монетами: 1+1+1 — 10, 1+1+5 — 25, 5+5+1 — 39.',
-      `Предел: у тебя ${YOU_LIMIT}, у mitols — ${MITOLS_LIMIT}. Наведи на бутылку или открытую рюмку — справа описание.`,
+      `Предел: ${YOU_LIMIT} / ${MITOLS_LIMIT}. Каждые 3 рюмки mitols — окно «Трюк mitols»: принять или заменить за монеты. Наведи на бутылку или рюмку — справа описание.`,
     ];
     fillRR(270, 428, 740, 152, 14, 'rgba(14,6,18,0.78)', 'rgba(255,150,210,0.35)', 1.5);
     rules.forEach((t, i) => txt(t, 640, 456 + i * 25, F(13.5, 600), '#f3dcf0', 'center'));
@@ -1737,10 +1971,14 @@
     drawChar();
     redrawBgRegion(0, COUNTER_Y, W, H - COUNTER_Y);
     const trayOnly = S.scene === 'play' && S.phase === 'tray';
-    if (!trayOnly) drawTray();
+    const trickOn = S.scene === 'play' && S.phase === 'trick';
+    if (!trayOnly && !trickOn) drawTray();
 
     if (S.scene === 'play') {
-      if (trayOnly) {
+      if (trickOn) {
+        S.hits.glasses = [null, null, null];
+        S.hits.bottles = [null, null, null];
+      } else if (trayOnly) {
         // экран подноса: только бутылки, рюмок ещё нет
         S.hits.glasses = [null, null, null];
         drawBottleTray();
@@ -1758,28 +1996,42 @@
       ctx.fillStyle = 'rgba(255,110,190,' + (S.flash * 0.5).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
     }
-    drawFloats();
-    drawTopHud();
-    drawScoreboard();
-    drawCheckHandBtn();
-    drawDialog();
-    if (S.scene === 'play') {
-      drawReroll();
-      drawPlayBtn();
-      if (trayOnly) {
-        S.hits.cards = [];
-        drawBonusPanel();
-        drawPeekHand();
-      } else {
-        drawCardDetail();
-        drawHand();
-      }
-    } else {
+    if (trickOn) {
       S.hits.cards = [];
-      S.hits.reroll = null; S.hits.play = null;
+      S.hits.reroll = null; S.hits.play = null; S.hits.checkHand = null;
       S.hits.checkHand = null;
+      drawTrickScreen();
+      S.hits.trickYes = null; S.hits.trickNo = null; S.hits.trickInfo = null;
+      ctx.restore();
+      // кнопки окна — поверх (не трясутся вместе со сценой при shake)
+      ctx.save();
+      drawTrickButtons();
+      ctx.restore();
+    } else {
+      drawFloats();
+      drawTopHud();
+      drawScoreboard();
+      drawCheckHandBtn();
+      drawDialog();
+      S.hits.trickYes = null; S.hits.trickNo = null; S.hits.trickInfo = null;
+      if (S.scene === 'play') {
+        drawReroll();
+        drawPlayBtn();
+        if (trayOnly) {
+          S.hits.cards = [];
+          drawBonusPanel();
+          drawPeekHand();
+        } else {
+          drawCardDetail();
+          drawHand();
+        }
+      } else {
+        S.hits.cards = [];
+        S.hits.reroll = null; S.hits.play = null;
+        S.hits.checkHand = null;
+      }
+      ctx.restore();
     }
-    ctx.restore();
     if (S.scene === 'over') drawOver();
   }
 
@@ -1820,6 +2072,9 @@
     if (S.scene === 'play' && S.phase === 'tray') {
       if (S.trayT < 1) S.trayT = Math.min(1, S.trayT + dt * 2.8);
     } else S.trayT = 0;
+    if (S.scene === 'play' && S.phase === 'trick') {
+      if (S.trickT < 1) S.trickT = Math.min(1, S.trickT + dt * 2.6);
+    } else S.trickT = 0;
     if (S.trayPulse > 0) S.trayPulse = Math.max(0, S.trayPulse - dt * 1.5);
     const flipTarget = (S.scene === 'play' && ((S.phase === 'tray' && S.hoverBottle >= 0) || (S.phase !== 'tray' && S.hoverGlass >= 0))) ? 1 : 0;
     if (S.flipT < flipTarget) S.flipT = Math.min(flipTarget, S.flipT + dt * 5.5);
@@ -1877,9 +2132,17 @@
       if (hit(p.x, p.y, S.hits.again)) S.hoverBtn = 'again';
     } else if (S.scene === 'play') {
       if (hit(p.x, p.y, S.hits.music)) S.hoverBtn = 'music';
+      else if (S.phase === 'trick') {
+        if (!S.peekTrick) {
+          if (hit(p.x, p.y, S.hits.trickYes) && S.hits.trickYes.active) S.hoverBtn = 'trickYes';
+          else if (hit(p.x, p.y, S.hits.trickNo) && S.hits.trickNo.active) S.hoverBtn = 'trickNo';
+        }
+      }
       else if (hit(p.x, p.y, S.hits.reroll) && S.hits.reroll.active) S.hoverBtn = 'reroll';
-      else if (hit(p.x, p.y, S.hits.play) && S.hits.play.active) S.hoverBtn = 'play';
-      else if (hit(p.x, p.y, S.hits.checkHand) && S.hits.checkHand.active) S.hoverBtn = 'checkHand';
+      else if (S.phase !== 'trick') {
+        if (hit(p.x, p.y, S.hits.play) && S.hits.play.active) S.hoverBtn = 'play';
+        else if (hit(p.x, p.y, S.hits.checkHand) && S.hits.checkHand.active) S.hoverBtn = 'checkHand';
+      }
       if (S.hoverBtn === '' && (S.phase === 'cards' || S.phase === 'discard') && !S.busy) {
         for (let k = S.hits.cards.length - 1; k >= 0; k -= 1) {
           const r = S.hits.cards[k];
@@ -1930,6 +2193,13 @@
       return;
     }
     if (hit(p.x, p.y, S.hits.music)) { toggleMusic(); return; }
+    if (S.phase === 'trick') {
+      if (hit(p.x, p.y, S.hits.trickInfo)) { S.peekTrick = !S.peekTrick; sfx.click(); return; }
+      if (S.peekTrick) { S.peekTrick = false; sfx.click(); return; }
+      if (hit(p.x, p.y, S.hits.trickYes) && S.hits.trickYes.active) { acceptTrick(); return; }
+      if (hit(p.x, p.y, S.hits.trickNo) && S.hits.trickNo.active) { rerollTrick(); return; }
+      return;
+    }
     if (S.phase === 'tray' && hit(p.x, p.y, S.hits.checkHand)) { S.peekHand = !S.peekHand; sfx.click(); return; }
     if (S.busy) return;
     if (hit(p.x, p.y, S.hits.reroll) && S.hits.reroll.active) { reroll(); return; }
@@ -1965,6 +2235,13 @@
     }
     if (S.scene === 'over') {
       if ((k === 'Enter' || k === ' ') && S.now - S.overAt > 350) { e.preventDefault(); startGame(); }
+      return;
+    }
+    if (S.phase === 'trick') {
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); acceptTrick(); }
+      else if (k === 'z' || k === 'Z' || k === 'я' || k === 'Я') { e.preventDefault(); rerollTrick(); }
+      else if (k === 'i' || k === 'I' || k === 'ш' || k === 'Ш' || k === '?') { e.preventDefault(); S.peekTrick = !S.peekTrick; }
+      else if (k === 'Escape' && S.peekTrick) { S.peekTrick = false; }
       return;
     }
     if (S.phase === 'tray' && (k === 'Enter' || k === ' ')) {
@@ -2020,6 +2297,9 @@
     toCards,
     discardCard,
     reroll,
+    acceptTrick,
+    rerollTrick,
+    offerTrick,
     toggleMusic,
     show, hide, setVisible,
     restart: startGame,
