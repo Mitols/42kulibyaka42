@@ -39,6 +39,7 @@
   loadImg('b_mammon', 'media/bukhich/bott-mammon.webp?v=1');
   loadImg('b_satan', 'media/bukhich/bott-satan.webp?v=1');
   loadImg('b_milk', 'media/bukhich/bott-milk.png?v=1');
+  loadImg('board', 'media/bukhich/scoreboard.png?v=1');
   function ready(k) {
     const im = IMG[k];
     return !!(im && im.complete && im.naturalWidth > 0);
@@ -137,7 +138,7 @@
     },
     bell: {
       name: 'Колокол безумия', kind: 'Карта Бельфемёда', req: 2,
-      text: 'Обезумевшая mitols пьёт 2 рюмки. Шанс провала 50%.',
+      text: 'Сразу выбор рюмки. 50%: обезумевшая mitols пьёт 2 оставшиеся.',
     },
     bless: {
       name: 'Благословение демона', kind: 'Карта Мамонтро', req: 1,
@@ -185,35 +186,9 @@
       desc: '−3 к опьянению. Случайно не выпадает — только в испытании mitols или через карту «Рай и ад».',
     },
   };
-  // наборы из трёх бутылок для подноса (веса). Из них же состоят три рюмки — перемешанные местами
-  const TRAY_POOL = [
-    // обычные спирты
-    [['hellmot', 'hellmot', 'hellmot'], 16],
-    [['tequila', 'hellmot', 'hellmot'], 12],
-    [['tequila', 'tequila', 'hellmot'], 6],
-    [['tequila', 'tequila', 'tequila'], 3],
-    [['spirit', 'hellmot', 'hellmot'], 5],
-    [['spirit', 'hellmot', 'tequila'], 6],
-    [['spirit', 'tequila', 'tequila'], 2],
-    [['spirit', 'spirit', 'hellmot'], 1],
-    // с особыми бутылками
-    [['lucifer', 'hellmot', 'hellmot'], 6],
-    [['belfegor', 'hellmot', 'hellmot'], 6],
-    [['mammon', 'hellmot', 'hellmot'], 5],
-    [['satan', 'hellmot', 'hellmot'], 5],
-    [['lucifer', 'hellmot', 'tequila'], 5],
-    [['belfegor', 'hellmot', 'tequila'], 5],
-    [['mammon', 'hellmot', 'tequila'], 4],
-    [['satan', 'hellmot', 'tequila'], 4],
-    [['lucifer', 'belfegor', 'mammon'], 4],
-    [['lucifer', 'satan', 'mammon'], 4],
-    [['belfegor', 'satan', 'mammon'], 4],
-    [['lucifer', 'belfegor', 'satan'], 4],
-    [['mammon', 'mammon', 'hellmot'], 2],
-    [['satan', 'satan', 'hellmot'], 2],
-    [['belfegor', 'belfegor', 'hellmot'], 2],
-    [['lucifer', 'lucifer', 'hellmot'], 2],
-  ];
+  // случайные наборы бутылок для подноса: чаще три разные бутылки, иногда с повтором
+  const TRAY_KINDS = ['hellmot', 'tequila', 'spirit', 'lucifer', 'belfegor', 'mammon', 'satan'];
+  const TRAY_WEIGHTS = { hellmot: 1.0, tequila: 1.6, spirit: 1.1, lucifer: 1.2, belfegor: 1.2, mammon: 1.3, satan: 1.3 };
   // все рюмки выглядят одинаково (как в оригинале) — розовый напиток
   const GLASS_COLORS = { top: '#ffb0dc', bottom: '#ff4fae', surf: '#ffd6ee' };
 
@@ -241,7 +216,7 @@
     glasses: [],
     bottles: [], trayT: 1, trayPulse: 0, lastReward: 0,
     hand: [], sel: -1,
-    hover: -1, hoverCard: -1, hoverBtn: '', hoverBottle: -1, flipT: 0,
+    hover: -1, hoverCard: -1, hoverBtn: '', hoverBottle: -1, hoverGlass: -1, flipT: 0, peekHand: false,
     aimCard: false, afterDiscard: null,
     rerollFree: true,
     busy: false,
@@ -251,7 +226,7 @@
     floats: [], shake: 0, flash: 0, puke: null,
     over: null, overAt: 0, wins: 0, loses: 0,
     timers: [],
-    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], reroll: null, play: null, start: null, again: null, music: null },
+    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, music: null },
   };
 
   try { if (localStorage.getItem('kulebaka_bukhich_music') === '0') S.musicOn = false; } catch (e) { /* ignore */ }
@@ -295,15 +270,26 @@
       anim: 0, animWho: '', pop: 0, seed: Math.random(),
     };
   }
+  function wpickBottle(list) {
+    let total = 0;
+    for (const k of list) total += TRAY_WEIGHTS[k] || 1;
+    let r = Math.random() * total;
+    for (const k of list) {
+      r -= (TRAY_WEIGHTS[k] || 1);
+      if (r <= 0) return k;
+    }
+    return list[list.length - 1];
+  }
   // случайный набор из трёх бутылок для подноса
   function rollTray() {
-    const total = TRAY_POOL.reduce((s, p) => s + p[1], 0);
-    let r = Math.random() * total;
-    for (const [set, w] of TRAY_POOL) {
-      r -= w;
-      if (r <= 0) return set.slice();
+    const all = TRAY_KINDS.slice();
+    if (Math.random() < 0.8) {
+      const a = wpickBottle(all);
+      const b = wpickBottle(all.filter((k) => k !== a));
+      const c = wpickBottle(all.filter((k) => k !== a && k !== b));
+      return [a, b, c];
     }
-    return TRAY_POOL[0][0].slice();
+    return [wpickBottle(all), wpickBottle(all), wpickBottle(all)];
   }
   // рюмки = бутылки с подноса, перемешанные местами
   function rollSet() {
@@ -353,7 +339,7 @@
     S.glasses = rollSet();
     S.aimCard = false;
     S.sel = -1; S.rerollFree = true; S.busy = false;
-    S.hover = -1; S.hoverCard = -1; S.hoverBottle = -1; S.flipT = 0; S.afterDiscard = null;
+    S.hover = -1; S.hoverCard = -1; S.hoverBottle = -1; S.hoverGlass = -1; S.flipT = 0; S.afterDiscard = null; S.peekHand = false;
     S.phase = 'tray';
     S.trayT = 0;
     if (!first) {
@@ -368,7 +354,7 @@
     if (S.scene !== 'play' || S.phase !== 'tray') return;
     S.phase = 'cards';
     S.trayT = 0; S.trayPulse = 0;
-    S.hover = -1; S.hoverCard = -1; S.hoverBottle = -1; S.flipT = 0;
+    S.hover = -1; S.hoverCard = -1; S.hoverBottle = -1; S.hoverGlass = -1; S.flipT = 0; S.peekHand = false;
     for (const g of S.glasses) if (g) g.pop = 0.7;
     sfx.select();
     say('Рюмки на столе. Разыграй карту или жми «Играть».');
@@ -432,6 +418,12 @@
       say('Две руки: выбери первую рюмку — выпьешь две, третья достанется mitols.');
       return;
     }
+    if (id === 'bell') {
+      S.phase = 'aim'; S.aimCard = 'bell';
+      sfx.bell();
+      say('Колокол безумия: выбери свою рюмку — остальные две достанутся mitols (шанс провала 50%).');
+      return;
+    }
     S.hand.splice(i, 1);
     sfx.click();
     if (id === 'cool') {
@@ -440,8 +432,6 @@
       sfx.gulp();
       float('−8', 1180, 150, '#8fe9ff');
       say(`Охлаждение: опьянение −8 (теперь ${S.you.drunk}/${S.you.limit}), предел теперь ${S.you.limit}.`);
-    } else if (id === 'bell') {
-      bellCard();
     }
   }
 
@@ -530,26 +520,27 @@
     });
   }
 
-  // Колокол безумия (Бельфемёд): обезумевшая mitols пьёт 2 рюмки, шанс провала 50%
-  function bellCard() {
-    S.phase = 'anim'; S.busy = true; S.hover = -1; S.hoverCard = -1;
-    sfx.bell();
-    say('Колокол безумия звенит… монетка решает (50/50).');
-    after(950, () => {
+  // Колокол безумия (Бельфемёд): сразу выбор рюмки; после твоей рюмки — 50%,
+  // что обезумевшая mitols выпьет оставшиеся две; при провале — обычный ход mitols
+  function bellGlass(i) {
+    const g = S.glasses[i];
+    if (!g || g.taken) return;
+    consumeCard('bell');
+    S.aimCard = false;
+    S.phase = 'anim'; S.busy = true; S.sel = -1; S.hover = -1;
+    sfx.select();
+    takeGlass(i, 'you', () => {
       if (S.scene !== 'play') return;
-      const success = Math.random() < 0.5;
-      if (!success) {
-        S.phase = 'cards'; S.busy = false;
-        say('Колокол безумия: провал (50%). mitols устояла — карта потрачена.');
+      const rest = [0, 1, 2].filter((k) => S.glasses[k] && !S.glasses[k].taken);
+      const fail = Math.random() < 0.5;
+      if (fail || rest.length < 2) {
+        say('Колокол безумия: провал (50%). mitols не выпивает две — пьёт как обычно.');
+        mitolsTurn(() => endTurn());
         return;
       }
-      const rest = [0, 1, 2].filter((k) => S.glasses[k] && !S.glasses[k].taken);
-      shuffle(rest);
-      const two = rest.slice(0, 2);
-      const third = rest[2];
-      if (third != null) { S.glasses[third].taken = true; S.glasses[third].anim = 1; }
-      say('Колокол безумия: сработал! Обезумевшая mitols выпивает две рюмки.');
-      drinkMitols(two, () => endTurn());
+      sfx.bell();
+      say('Колокол безумия: сработал! Обезумевшая mitols выпивает оставшиеся две рюмки.');
+      drinkMitols(rest.slice(0, 2), () => endTurn());
     });
   }
 
@@ -584,6 +575,7 @@
       else if (S.aimCard === 'break') breakGlass(i);
       else if (S.aimCard === 'double') doubleGlass(i);
       else if (S.aimCard === 'double2') doubleSecond(i);
+      else if (S.aimCard === 'bell') bellGlass(i);
       return;
     }
     if (S.phase !== 'choose') return;
@@ -739,7 +731,7 @@
     S.glasses = rollSet();
     S.aimCard = false;
     S.phase = 'tray';
-    S.hover = -1;
+    S.hover = -1; S.hoverGlass = -1; S.hoverBottle = -1; S.peekHand = false;
     sfx.reload();
     say('Замена: на подносе новые бутылки.');
   }
@@ -896,7 +888,7 @@
 
   // ------------------------------------------------------------ поднос с бутылками (выезжает сверху)
   const TRAY_SCALE = 1.08;            // масштаб картинки подноса (доска ~430px)
-  const TRAY_BOARD_TOP = 270;         // верхняя грань доски, на которой стоят бутылки
+  const TRAY_BOARD_TOP = 300;         // верхняя грань доски, на которой стоят бутылки
   const TRAY_SRC_BOARD_TOP = 176;     // где доска начинается на картинке (480×320)
   const TRAY_SRC_BOARD_BOTTOM = 276;  // где доска заканчивается на картинке
   const TRAY_CHAIN_SLICE = 96;        // верхние строки картинки — только цепи
@@ -1049,7 +1041,7 @@
     const lift = g.taken && g.animWho === 'you' ? -40 * easeOut(anim) : 0;
     const alpha = g.taken ? 1 - easeIn(anim) : 1;
     const active = !g.taken && (S.phase === 'choose' || S.phase === 'aim') && !S.busy;
-    const hovered = active && S.hover === i;
+    const hovered = (active && S.hover === i) || (!g.taken && S.hoverGlass === i);
     const pop = 1 + 0.14 * g.pop;
     const scale = (hovered ? 1.07 : 1) * pop;
 
@@ -1339,7 +1331,7 @@
   // правая рамка: при наведении на бутылку переворачивается и показывает её описание
   function drawScoreboard() {
     const f = clamp(S.flipT || 0, 0, 1);
-    const fx = 1151, fy = 220;
+    const fx = BRD.x + BRD.w / 2, fy = BRD.y + BRD.h / 2;
     const sc = Math.abs(Math.cos(f * Math.PI));
     const back = f >= 0.5;
     ctx.save();
@@ -1352,8 +1344,9 @@
 
   // обратная сторона рамки: описание бутылки, на которую наведён курсор
   function drawBottleInfo() {
-    const bx = 1040, by = 98, bw = 222, bh = 256;
-    const id = (S.bottles && S.hoverBottle >= 0) ? S.bottles[S.hoverBottle] : null;
+    const bx = BRD.x, by = BRD.y, bw = BRD.w, bh = BRD.h;
+    const id = (S.phase === 'tray' || S.scene !== 'play') && S.bottles && S.hoverBottle >= 0 ? S.bottles[S.hoverBottle]
+      : (S.hoverGlass >= 0 && S.glasses && S.glasses[S.hoverGlass] ? S.glasses[S.hoverGlass].kind : null);
     const b = id ? BOTTLES[id] : null;
     ctx.save();
     const frame = ctx.createLinearGradient(0, by - 12, 0, by + bh + 12);
@@ -1362,87 +1355,114 @@
     frame.addColorStop(1, '#170e11');
     fillRR(bx - 12, by - 12, bw + 24, bh + 24, 12, frame, 'rgba(255,190,130,0.35)', 2);
     fillRR(bx - 6, by - 6, bw + 12, bh + 12, 8, null, 'rgba(255,220,190,0.16)', 1.2);
+    fillRR(bx + 15, by + 8, 9, 196, 4, '#ff5cb0', 'rgba(255,200,230,0.75)', 1);
+    fillRR(bx + bw - 36, by + 8, 9, 196, 4, '#5fe05a', 'rgba(210,255,200,0.75)', 1);
     const panel = ctx.createLinearGradient(0, by, 0, by + bh);
     panel.addColorStop(0, '#170c12');
     panel.addColorStop(1, '#070406');
-    fillRR(bx, by, bw, bh, 5, panel, 'rgba(255,220,200,0.16)', 1.2);
+    fillRR(bx + 6, by + 6, bw - 12, bh - 12, 6, panel, 'rgba(255,220,200,0.16)', 1.2);
     if (!b) { ctx.restore(); return; }
-    txt(b.name, bx + bw / 2, by + 32, FS(19, 700), '#ffe6c9', 'center');
+    txt(b.name, bx + bw / 2, by + 40, F(22, 800), '#ffe6c9', 'center');
     const valStr = b.value >= 0 ? 'Крепость: +' + b.value : 'Крепость: ' + signed(b.value);
-    txt(valStr, bx + bw / 2, by + 54, F(13.5, 700), b.color, 'center');
+    txt(valStr, bx + bw / 2, by + 64, F(14, 700), b.color, 'center');
     ctx.strokeStyle = 'rgba(240,230,220,0.32)';
     ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(bx + 18, by + 64); ctx.lineTo(bx + bw - 18, by + 64); ctx.stroke();
-    const dfont = F(12.5, 600);
-    const lines = wrapLines(b.desc, bw - 28, dfont).slice(0, 12);
+    ctx.beginPath(); ctx.moveTo(bx + 24, by + 76); ctx.lineTo(bx + bw - 24, by + 76); ctx.stroke();
+    const dfont = F(13.5, 600);
+    const lines = wrapLines(b.desc, bw - 44, dfont).slice(0, 11);
     lines.forEach((ln, k) => {
-      txt(ln, bx + 14, by + 84 + k * 16, dfont, '#f0dbe8', 'left');
+      txt(ln, bx + 24, by + 100 + k * 18, dfont, '#f0dbe8', 'left');
     });
     ctx.restore();
   }
 
+  // геометрия новой доски (картинка scoreboard.png 242×238, увеличена в 1.2 раза)
+  const BRD = { x: 978, y: 82, w: 290, h: 286 };
+  const CHECK_BTN = { x: 1004, y: 288, w: 224, h: 68 };
+
   function drawScoreboardFront() {
-    const bx = 1040, by = 98, bw = 222, bh = 168;
+    const { x: bx, y: by, w: bw, h: bh } = BRD;
     ctx.save();
-    // деревянная рама
-    const frame = ctx.createLinearGradient(0, by - 10, 0, by + bh + 10);
-    frame.addColorStop(0, '#4a3438');
-    frame.addColorStop(0.5, '#2a1c20');
-    frame.addColorStop(1, '#170e11');
-    fillRR(bx - 12, by - 12, bw + 24, bh + 24, 12, frame, 'rgba(255,190,130,0.35)', 2);
-    fillRR(bx - 6, by - 6, bw + 12, bh + 12, 8, null, 'rgba(255,220,190,0.16)', 1.2);
-    // чёрное табло
-    const panel = ctx.createLinearGradient(0, by, 0, by + bh);
-    panel.addColorStop(0, '#0e0a0c');
-    panel.addColorStop(1, '#050405');
-    fillRR(bx, by, bw, bh, 5, panel, 'rgba(255,220,200,0.16)', 1.2);
-    // индикаторные полоски по бокам (розовая и зелёная)
-    fillRR(bx - 9, by + 104, 6, 46, 3, '#d6459b');
-    fillRR(bx + bw + 3, by + 104, 6, 46, 3, '#57c24a');
-    // центральный разделитель
-    const dg = ctx.createLinearGradient(0, by + 14, 0, by + bh - 14);
-    dg.addColorStop(0, 'rgba(245,235,225,0.05)');
-    dg.addColorStop(0.5, 'rgba(245,235,225,0.6)');
-    dg.addColorStop(1, 'rgba(245,235,225,0.05)');
+    if (ready('board')) {
+      ctx.drawImage(IMG.board, bx, by, bw, bh);
+    } else {
+      fillRR(bx, by, bw, bh, 10, '#1a1114', 'rgba(255,190,130,0.35)', 2);
+    }
+    // полосы по краям, как на старой доске: розовая со стороны mitols, зелёная со стороны игрока
+    ctx.save();
+    ctx.shadowColor = 'rgba(214,69,155,0.85)'; ctx.shadowBlur = 12;
+    fillRR(bx + 15, by + 8, 9, 196, 4, '#ff5cb0', 'rgba(255,200,230,0.75)', 1);
+    ctx.shadowColor = 'rgba(87,194,74,0.85)';
+    fillRR(bx + bw - 36, by + 8, 9, 196, 4, '#5fe05a', 'rgba(210,255,200,0.75)', 1);
+    ctx.restore();
+
+    // центральный разделитель на дисплее
+    const midY = by + 34, midH = bh * (156 / 238);
+    const dg = ctx.createLinearGradient(0, midY, 0, midY + midH);
+    dg.addColorStop(0, 'rgba(255,220,235,0.04)');
+    dg.addColorStop(0.5, 'rgba(255,220,235,0.55)');
+    dg.addColorStop(1, 'rgba(255,220,235,0.04)');
     ctx.fillStyle = dg;
-    ctx.fillRect(bx + bw / 2 - 1, by + 14, 2, bh - 28);
+    ctx.fillRect(bx + bw / 2 - 1, midY, 2, midH);
 
-    const col = (cx, name, obj) => {
-      txt(name, cx, by + 30, FS(18, 700), '#f6efe4', 'center');
-      txt(String(obj.drunk), cx, by + 88, FS(48, 700), '#fffdf8', 'center');
+    const col = (cx, name, obj, color) => {
+      txt(name, cx, by + 56, FS(19, 700), color, 'center', 'rgba(8,3,10,0.85)', 3);
+      txt(String(obj.drunk), cx, by + 122, FS(52, 700), '#fffdf8', 'center', 'rgba(8,3,10,0.9)', 4);
       // разделитель с ромбиком
-      ctx.strokeStyle = 'rgba(240,230,220,0.35)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.moveTo(cx - 36, by + 102); ctx.lineTo(cx + 36, by + 102); ctx.stroke();
-      ctx.fillStyle = 'rgba(240,230,220,0.75)';
+      ctx.strokeStyle = 'rgba(240,225,230,0.4)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(cx - 46, by + 142); ctx.lineTo(cx + 46, by + 142); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,235,240,0.8)';
       ctx.beginPath();
-      ctx.moveTo(cx, by + 96); ctx.lineTo(cx + 6, by + 102); ctx.lineTo(cx, by + 108); ctx.lineTo(cx - 6, by + 102);
+      ctx.moveTo(cx, by + 135); ctx.lineTo(cx + 7, by + 142); ctx.lineTo(cx, by + 149); ctx.lineTo(cx - 7, by + 142);
       ctx.closePath(); ctx.fill();
-      txt(String(obj.limit), cx, by + 136, FS(26, 700), '#f6efe4', 'center');
+      txt(String(obj.limit), cx, by + 184, FS(28, 700), '#f6efe4', 'center', 'rgba(8,3,10,0.85)', 3);
     };
-    col(bx + 58, 'mitols', S.mitols);
-    col(bx + bw - 58, 'Ты', S.you);
+    col(bx + 77, 'mitols', S.mitols, '#ff9ecf');
+    col(bx + bw - 117, 'Ты', S.you, '#9fe8a0');
 
-    // слот для карты под табло
-    const sy = by + bh + 16;
-    const slot = ctx.createLinearGradient(0, sy, 0, sy + 58);
-    slot.addColorStop(0, '#191214');
-    slot.addColorStop(1, '#0b0708');
-    fillRR(bx - 12, sy, bw + 24, 58, 10, slot, 'rgba(255,190,130,0.28)', 1.5);
+    ctx.restore();
+  }
+
+  // кнопка «Проверить руку» под доской: есть только на экране подноса (пока показывают бутылки)
+  function drawCheckHandBtn() {
+    const trayOnly = S.scene === 'play' && S.phase === 'tray';
+    if (!trayOnly) { S.hits.checkHand = null; return; }
+    const r = CHECK_BTN;
+    const can = !S.busy;
+    S.hits.checkHand = { ...r, active: can };
+    const hov = S.hoverBtn === 'checkHand' && can;
+    const on = S.peekHand;
+    fillRR(r.x, r.y, r.w, r.h, 10, on ? '#2f6a3a' : (hov ? 'rgba(64,40,52,0.96)' : 'rgba(34,22,28,0.94)'), on ? '#9fe8a0' : (hov ? 'rgba(255,190,130,0.7)' : 'rgba(255,190,130,0.35)'), 1.6);
+    // маленькая иконка карты
     ctx.save();
-    ctx.translate(bx + 46, sy + 29);
-    ctx.rotate(-0.16);
-    fillRR(-18, -23, 36, 46, 4, '#efe4cc', '#2c211d', 1.6);
-    fillRR(-13, -18, 26, 36, 2, null, 'rgba(90,60,50,0.45)', 1);
-    // рисунок на карте: рожица беса
-    ctx.fillStyle = '#d43c4e';
-    ctx.beginPath(); ctx.arc(0, 2, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#2a1316';
-    ctx.beginPath(); ctx.arc(-3, 1, 1.6, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(3, 1, 1.6, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(r.x + 26, r.y + r.h / 2);
+    ctx.rotate(-0.12);
+    fillRR(-9, -12, 18, 24, 3, '#efe4cc', '#2c211d', 1.2);
+    fillRR(-5, -8, 10, 16, 1.5, null, 'rgba(90,60,50,0.45)', 1);
     ctx.restore();
-    txt('карты-трюки', bx + bw - 22, sy + 34, F(12, 600), 'rgba(255,225,235,0.45)', 'right');
-    ctx.restore();
+    txt(on ? 'Скрыть карты' : 'Проверить руку', r.x + r.w / 2 - 4, r.y + 26, F(16.5, 800), on ? '#eaffea' : '#ffe6c9', 'center');
+    txt(S.hand.length + '/' + HAND_LIMIT, r.x + r.w - 14, r.y + 26, F(13, 800), on ? '#c8f7c8' : 'rgba(255,225,240,0.7)', 'right');
+  }
+
+  // карты руки поверх экрана подноса (подглядывание), клики отключены
+  function drawPeekHand() {
+    if (!(S.phase === 'tray' && S.peekHand)) return;
+    const n = S.hand.length;
+    const px = 440, py = 392, pw = 400, ph = 190;
+    fillRR(px, py, pw, ph, 14, 'rgba(16,7,18,0.94)', 'rgba(255,170,220,0.5)', 1.6);
+    fillRR(px + 5, py + 5, pw - 10, ph - 10, 10, null, 'rgba(255,170,220,0.14)', 1);
+    txt('Твоя рука', px + 18, py + 27, F(16, 800), '#ffe6c9', 'left', 'rgba(10,3,12,0.7)', 3);
+    txt('опьянение ' + S.you.drunk + '/' + S.you.limit, px + pw - 18, py + 27, F(12.5, 700), '#c9a2d9', 'right');
+    if (!n) {
+      txt('Карт пока нет — выпей рюмку.', px + pw / 2, py + 112, F(14, 600), 'rgba(255,225,240,0.65)', 'center');
+      return;
+    }
+    const step = n <= 3 ? 118 : Math.min(118, (pw - 40 - 100) / (n - 1));
+    const start = px + pw / 2 - (n - 1) * step / 2;
+    for (let i = 0; i < n; i += 1) {
+      drawCardFace(S.hand[i], start + i * step, py + ph / 2 + 16, -1, false, false, true);
+    }
   }
 
   function drawDialog() {
@@ -1513,7 +1533,7 @@
     const playable = S.you.drunk >= def.req;
     const x = cx - w / 2;
     const y = cy - h / 2 - (hovered ? 14 : 0);
-    S.hits.cards[idx] = active ? { x, y, w, h, idx } : { x, y, w, h, idx, off: true };
+    if (idx >= 0) S.hits.cards[idx] = active ? { x, y, w, h, idx } : { x, y, w, h, idx, off: true };
     ctx.save();
     if (!active) ctx.globalAlpha = 0.55;
     if (hovered) { ctx.shadowColor = 'rgba(255,160,235,0.8)'; ctx.shadowBlur = 22; }
@@ -1610,11 +1630,11 @@
     txt('русская рулетка с алкоголем · бой с mitols', 640, 178, F(22, 700), '#ffe0f0', 'center', 'rgba(10,3,12,0.85)', 5);
 
     const rules = [
-      'Сначала на подносе три бутылки — это содержимое рюмок (перемешаны); внизу — бонус за стол.',
+      'Сначала поднос: три бутылки (содержимое рюмок перемешано), бонус за стол и кнопка «Проверить руку».',
       'Спирты: Хеллмот +1, Хеллтекила +5, Хеллспиритус +9, Люцифабсент +1, Бельфемёд +1, Мамонтро +5, Сатаводка +5.',
       'Карту даёт выпитый стакан: база — «Проверка», «Две руки», «Охлаждение»; особые бутылки — своя карта + базовая.',
       'В руке до 5 карт: лишние выкидываешь кликом. За стол платят монетами: 1+1+1 — 10, 1+1+5 — 25, 5+5+1 — 39.',
-      `Предел: у тебя ${YOU_LIMIT}, у mitols — ${MITOLS_LIMIT}. Наведи на бутылку — в правой рамке её описание.`,
+      `Предел: у тебя ${YOU_LIMIT}, у mitols — ${MITOLS_LIMIT}. Наведи на бутылку или открытую рюмку — справа описание.`,
     ];
     fillRR(270, 428, 740, 152, 14, 'rgba(14,6,18,0.78)', 'rgba(255,150,210,0.35)', 1.5);
     rules.forEach((t, i) => txt(t, 640, 456 + i * 25, F(13.5, 600), '#f3dcf0', 'center'));
@@ -1712,6 +1732,7 @@
     drawFloats();
     drawTopHud();
     drawScoreboard();
+    drawCheckHandBtn();
     drawDialog();
     if (S.scene === 'play') {
       drawReroll();
@@ -1719,6 +1740,7 @@
       if (trayOnly) {
         S.hits.cards = [];
         drawBonusPanel();
+        drawPeekHand();
       } else {
         drawCardDetail();
         drawHand();
@@ -1726,6 +1748,7 @@
     } else {
       S.hits.cards = [];
       S.hits.reroll = null; S.hits.play = null;
+      S.hits.checkHand = null;
     }
     ctx.restore();
     if (S.scene === 'over') drawOver();
@@ -1769,7 +1792,7 @@
       if (S.trayT < 1) S.trayT = Math.min(1, S.trayT + dt * 2.8);
     } else S.trayT = 0;
     if (S.trayPulse > 0) S.trayPulse = Math.max(0, S.trayPulse - dt * 1.5);
-    const flipTarget = (S.scene === 'play' && S.phase === 'tray' && S.hoverBottle >= 0) ? 1 : 0;
+    const flipTarget = (S.scene === 'play' && ((S.phase === 'tray' && S.hoverBottle >= 0) || (S.phase !== 'tray' && S.hoverGlass >= 0))) ? 1 : 0;
     if (S.flipT < flipTarget) S.flipT = Math.min(flipTarget, S.flipT + dt * 5.5);
     else if (S.flipT > flipTarget) S.flipT = Math.max(flipTarget, S.flipT - dt * 5.5);
     for (const g of S.glasses) {
@@ -1818,6 +1841,7 @@
     S.hoverCard = -1;
     S.hoverBtn = '';
     S.hoverBottle = -1;
+    S.hoverGlass = -1;
     if (S.scene === 'title') {
       if (hit(p.x, p.y, S.hits.start)) S.hoverBtn = 'start';
     } else if (S.scene === 'over') {
@@ -1826,6 +1850,7 @@
       if (hit(p.x, p.y, S.hits.music)) S.hoverBtn = 'music';
       else if (hit(p.x, p.y, S.hits.reroll) && S.hits.reroll.active) S.hoverBtn = 'reroll';
       else if (hit(p.x, p.y, S.hits.play) && S.hits.play.active) S.hoverBtn = 'play';
+      else if (hit(p.x, p.y, S.hits.checkHand) && S.hits.checkHand.active) S.hoverBtn = 'checkHand';
       if (S.hoverBtn === '' && (S.phase === 'cards' || S.phase === 'discard') && !S.busy) {
         for (let k = S.hits.cards.length - 1; k >= 0; k -= 1) {
           const r = S.hits.cards[k];
@@ -1840,9 +1865,18 @@
         } else {
           for (let i = 0; i < 3; i += 1) if (hit(p.x, p.y, S.hits.glasses[i])) S.hover = i;
         }
+        // наведение на открытую (проверенную) рюмку — на доске показываем, что это за алкоголь
+        if (S.hover < 0 && S.phase !== 'tray') {
+          for (let i = 0; i < 3; i += 1) {
+            const g = S.glasses[i];
+            if (!g || g.taken || !g.revealed) continue;
+            const hx = GLASS_X[i];
+            if (p.x >= hx - 36 && p.x <= hx + 36 && p.y >= GLASS_BOTTOM - GLASS_H - 16 && p.y <= GLASS_BOTTOM + 40) { S.hoverGlass = i; break; }
+          }
+        }
       }
     }
-    const active = S.hover >= 0 || S.hoverCard >= 0 || S.hoverBtn || S.hoverBottle >= 0;
+    const active = S.hover >= 0 || S.hoverCard >= 0 || S.hoverBtn || S.hoverBottle >= 0 || S.hoverGlass >= 0;
     canvas.style.cursor = active ? 'pointer' : 'default';
   }
 
@@ -1851,7 +1885,7 @@
     updateHover(cpos(e));
   });
   canvas.addEventListener('mouseleave', () => {
-    S.hover = -1; S.hoverCard = -1; S.hoverBtn = ''; S.hoverBottle = -1;
+    S.hover = -1; S.hoverCard = -1; S.hoverBtn = ''; S.hoverBottle = -1; S.hoverGlass = -1;
   });
 
   canvas.addEventListener('click', (e) => {
@@ -1867,6 +1901,7 @@
       return;
     }
     if (hit(p.x, p.y, S.hits.music)) { toggleMusic(); return; }
+    if (S.phase === 'tray' && hit(p.x, p.y, S.hits.checkHand)) { S.peekHand = !S.peekHand; sfx.click(); return; }
     if (S.busy) return;
     if (hit(p.x, p.y, S.hits.reroll) && S.hits.reroll.active) { reroll(); return; }
     if (hit(p.x, p.y, S.hits.play) && S.hits.play.active) {
