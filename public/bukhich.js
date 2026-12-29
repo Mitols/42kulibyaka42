@@ -42,7 +42,10 @@
   loadImg('board', 'media/bukhich/scoreboard.png?v=1');
   loadImg('trick', 'media/bukhich/trick.png?v=1');
   loadImg('menu', 'media/bukhich/menu.png?v=1');
-  loadImg('esc', 'media/bukhich/esc-btn.png?v=1');
+  loadImg('setbtn', 'media/bukhich/set-btn.png?v=1');
+  loadImg('setbg', 'media/bukhich/settings-bg.png?v=1');
+  loadImg('btnok', 'media/bukhich/btn-ok.png?v=1');
+  loadImg('btnback', 'media/bukhich/btn-back.png?v=1');
   function ready(k) {
     const im = IMG[k];
     return !!(im && im.complete && im.naturalWidth > 0);
@@ -60,6 +63,7 @@
   function tone(freq, dur, type, vol, delay, slideTo) {
     const a = ac();
     if (!a) return;
+    if (sfxGain() <= 0) return;
     const t0 = a.currentTime + (delay || 0);
     const o = a.createOscillator();
     const g = a.createGain();
@@ -67,7 +71,7 @@
     o.frequency.setValueAtTime(freq, t0);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, (vol || 0.08) * S.sfxVol), t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, (vol || 0.08) * sfxGain() || 0.0001), t0 + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g); g.connect(a.destination);
     o.start(t0); o.stop(t0 + dur + 0.03);
@@ -75,6 +79,7 @@
   function noise(dur, vol, cutoff) {
     const a = ac();
     if (!a) return;
+    if (sfxGain() <= 0) return;
     const n = Math.floor(a.sampleRate * dur);
     const buf = a.createBuffer(1, n, a.sampleRate);
     const d = buf.getChannelData(0);
@@ -85,7 +90,7 @@
     f.type = 'lowpass';
     f.frequency.value = cutoff || 1200;
     const g = a.createGain();
-    g.gain.value = Math.max(0.0001, (vol || 0.12) * S.sfxVol);
+    g.gain.value = Math.max(0.0001, (vol || 0.12) * sfxGain() || 0.0001);
     src.connect(f); f.connect(g); g.connect(a.destination);
     src.start();
   }
@@ -250,29 +255,36 @@
     peekTrick: false,
     dialog: '',
     expr: 'grin', exprUntil: 0,
-    musicOn: true, musicVol: 0.6, sfxVol: 0.8,
+    musicOn: true, masterVol: 1, musicVol: 0.6, sfxVol: 0.8,
     floats: [], shake: 0, flash: 0, puke: null,
     over: null, overAt: 0, wins: 0, loses: 0,
     timers: [],
-    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, settingsGame: null, trickYes: null, trickNo: null, trickInfo: null, startBtn: null, settingsBtn: null, backBtn: null, fsBtn: null, winBtn: null, volMusic: null, volSfx: null },
+    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, settingsGame: null, trickYes: null, trickNo: null, trickInfo: null, startBtn: null, settingsBtn: null, backBtn: null, confirmBtn: null, fsBtn: null, winBtn: null, soundBtn: null, volMaster: null, volMusic: null, volSfx: null, volMasterL: null, volMasterR: null, volMusicL: null, volMusicR: null, volSfxL: null, volSfxR: null },
   };
 
   try {
     if (localStorage.getItem('kulebaka_bukhich_music') === '0') S.musicOn = false;
+    const gv = parseFloat(localStorage.getItem('kulebaka_bukhich_master'));
+    if (!isNaN(gv)) S.masterVol = Math.max(0, Math.min(1, gv));
     const mv = parseFloat(localStorage.getItem('kulebaka_bukhich_mvol'));
     if (!isNaN(mv)) S.musicVol = Math.max(0, Math.min(1, mv));
     const sv = parseFloat(localStorage.getItem('kulebaka_bukhich_svol'));
     if (!isNaN(sv)) S.sfxVol = Math.max(0, Math.min(1, sv));
   } catch (e) { /* ignore */ }
+  // громкость трека: выключатель звука × общая × музыка; эффекты: выключатель × общая × эффекты
+  function musicGain() { return S.musicOn ? S.masterVol * S.musicVol : 0; }
+  function sfxGain() { return S.musicOn ? S.masterVol * S.sfxVol : 0; }
+  function applyMusicGain() { try { bgm.volume = clamp(musicGain(), 0, 1); } catch (e) { /* ignore */ } }
   function setVolume(key, v) {
     const val = clamp(v, 0, 1);
     S[key] = val;
-    if (key === 'musicVol') { try { bgm.volume = val; } catch (e) { /* ignore */ } }
-    if (key === 'sfxVol') sfx.click();
+    if (key === 'masterVol' || key === 'musicVol') applyMusicGain();
+    if (key === 'sfxVol' || key === 'masterVol') sfx.click();
     saveVolumes();
   }
   function saveVolumes() {
     try {
+      localStorage.setItem('kulebaka_bukhich_master', String(S.masterVol));
       localStorage.setItem('kulebaka_bukhich_mvol', String(S.musicVol));
       localStorage.setItem('kulebaka_bukhich_svol', String(S.sfxVol));
     } catch (e) { /* ignore */ }
@@ -1442,39 +1454,28 @@
     ctx.restore();
   }
 
-  // кнопка в игре: как на 3-й картинке — прямоугольник с тремя полосками и клавиша «ESC» внизу справа
-  const GAME_SET_BTN = { x: 14, y: 10, w: 184, h: 88 };
-  // координаты внутри esc-btn.png (184×88 = исходник 92×44 ×2): рамка кнопки и плашка ESC
-  const ESC_RECT = { x: 4, y: 4, w: 142, h: 64 };
-  const ESC_BADGE = { x: 118, y: 28, w: 60, h: 54 };
+  // кнопка настроек в игре: тёмная рамка с тремя белыми полосками (картинка set-btn.png, 74×32 ×4)
+  const GAME_SET_BTN = { x: 14, y: 12, w: 148, h: 64 };
   function drawGameSettingsBtn() {
     const r = GAME_SET_BTN;
-    S.hits.settingsGame = { x: r.x, y: r.y, w: r.w, h: r.h };
+    S.hits.settingsGame = { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 };
     const hov = S.hoverBtn === 'settingsGame';
-    if (ready('esc')) {
+    if (ready('setbtn')) {
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
-      // прямоугольник с полосками — из картинки, но чуть притемнён под фон игры
-      ctx.globalAlpha = 0.92;
-      ctx.drawImage(IMG.esc, ESC_RECT.x, ESC_RECT.y, ESC_RECT.w, ESC_RECT.h, r.x + ESC_RECT.x, r.y + ESC_RECT.y, ESC_RECT.w, ESC_RECT.h);
-      ctx.globalAlpha = 1;
-      // плашка клавиши ESC — поверх, без тени
-      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-      ctx.drawImage(IMG.esc, ESC_BADGE.x, ESC_BADGE.y, ESC_BADGE.w, ESC_BADGE.h, r.x + ESC_BADGE.x, r.y + ESC_BADGE.y, ESC_BADGE.w, ESC_BADGE.h);
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+      ctx.drawImage(IMG.setbtn, r.x, r.y, r.w, r.h);
       ctx.restore();
       if (hov) {
         ctx.save();
         ctx.globalAlpha = 0.16;
-        fillRR(r.x + ESC_RECT.x + 3, r.y + ESC_RECT.y + 3, ESC_RECT.w - 6, ESC_RECT.h - 6, 6, '#ff3c8c');
+        fillRR(r.x + 8, r.y + 8, r.w - 16, r.h - 16, 4, '#ff3c8c');
         ctx.restore();
       }
     } else {
+      fillRR(r.x, r.y, r.w, r.h, 4, 'rgba(9,6,10,0.9)', hov ? 'rgba(255,120,180,0.8)' : 'rgba(120,110,120,0.7)', 2);
       ctx.save();
-      fillRR(r.x + 4, r.y + 6, r.w * 0.62, r.h - 20, 5, 'rgba(9,6,10,0.82)', hov ? 'rgba(255,120,180,0.8)' : 'rgba(120,110,120,0.7)', 1.5);
-      ctx.fillStyle = '#f2eef2';
-      for (let k = 0; k < 3; k += 1) ctx.fillRect(r.x + 34, r.y + 22 + k * 12, 72, 6);
-      fillRR(r.x + r.w - 62, r.y + r.h - 46, 54, 32, 6, '#f2eef2', '#000', 1.5);
-      txt('ESC', r.x + r.w - 35, r.y + r.h - 23, F(19, 900), '#111', 'center');
+      ctx.fillStyle = '#ffffff';
+      for (let k = 0; k < 3; k += 1) ctx.fillRect(r.x + 42, r.y + 15 + k * 12, 64, 5);
       ctx.restore();
     }
   }
@@ -1930,56 +1931,184 @@
     btn({ x: 640 - bw / 2, y: 446, w: bw, h: 56 }, 'settingsBtn', 'Настройки', false);
   }
 
-  // экран «Настройки» из меню: громкость музыки и звуков, режим экрана
+  // ------------------------------------------------------------ экран настроек (из меню или из игры)
+  const SND_FONT = '"Segoe UI", "Arial Narrow", Arial, sans-serif';
+  // сжатый по горизонтали жирный текст — шрифт как на макетах настроек
+  function ctxt(text, x, y, size, color, align, weight, sq) {
+    ctx.save();
+    ctx.font = (weight || 800) + ' ' + size + 'px ' + SND_FONT;
+    ctx.textAlign = align || 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.translate(x, y);
+    ctx.scale(sq || 0.7, 1);
+    ctx.fillStyle = color;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+  // плита-фон настроек: settings-bg.png (1226×149) растягивается по 9 частям — рваные края сохраняются
+  function drawPlate(x, y, w, h) {
+    if (!ready('setbg')) {
+      fillRR(x, y, w, h, 10, '#1f1b1f', '#3a343a', 2);
+      return;
+    }
+    const im = IMG.setbg, sw = im.naturalWidth, sh = im.naturalHeight;
+    const mL = 34, mR = 34, mT = 24, mB = 24;
+    const dx3 = x + w - mR, dy3 = y + h - mB;
+    const sxs = [0, mL, sw - mR], sws = [mL, sw - mL - mR, mR];
+    const dys = [y, y + mT, dy3], shs = [mT, h - mT - mB, mB];
+    const sys = [0, mT, sh - mB], sh2 = [mT, sh - mT - mB, mB];
+    const dxs = [x, x + mL, dx3], dws = [mL, w - mL - mR, mR];
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        ctx.drawImage(im, sxs[c], sys[r], sws[c], sh2[r], dxs[c], dys[r], dws[c], shs[r]);
+      }
+    }
+  }
+  // строка-плашка: чёрная внутри, серая рамка; при наведении/перетаскивании рамка розовая
+  function slotBase(r, focus) {
+    fillRR(r.x, r.y, r.w, r.h, 12, '#050406', focus ? '#dd004d' : '#343841', focus ? 3 : 2.6);
+  }
+  function tri(cx, cy, dir, bw, bh, color) {
+    ctx.beginPath();
+    if (dir < 0) { ctx.moveTo(cx - bw / 2, cy); ctx.lineTo(cx + bw / 2, cy - bh / 2); ctx.lineTo(cx + bw / 2, cy + bh / 2); }
+    else { ctx.moveTo(cx + bw / 2, cy); ctx.lineTo(cx - bw / 2, cy - bh / 2); ctx.lineTo(cx - bw / 2, cy + bh / 2); }
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  // громкость: название, число, ◀ ▶, светлая полоса и бирюзовый бегунок
+  function drawVolSlot(r, key, label, name) {
+    const hovL = S.hoverBtn === name + 'L';
+    const hovR = S.hoverBtn === name + 'R';
+    const focus = S.hoverBtn === name || hovL || hovR || dragVol === key;
+    slotBase(r, focus);
+    const cy = r.y + r.h / 2;
+    const v = clamp(S[key], 0, 1);
+    ctxt(label, r.x + 24, cy + 9, 26, '#ffffff', 'left', 800, 0.66);
+    ctxt(String(Math.round(v * 100)), r.x + 214, cy + 10, 31, '#ffffff', 'center', 800, 0.78);
+    const cxL = r.x + 262, cxR = r.x + 528;
+    S.hits[name + 'L'] = { x: cxL - 18, y: r.y, w: 36, h: r.h };
+    S.hits[name + 'R'] = { x: cxR - 18, y: r.y, w: 36, h: r.h };
+    tri(cxL, cy, -1, 14, 22, hovL ? '#ff5c93' : '#f4f2f4');
+    tri(cxR, cy, 1, 14, 22, hovR ? '#ff5c93' : '#f4f2f4');
+    const x0 = r.x + 292, x1 = r.x + 510;
+    S.hits[name] = { x: x0, y: r.y, w: x1 - x0, h: r.h };
+    ctx.fillStyle = focus ? '#ededed' : '#dedede';
+    ctx.fillRect(x0, cy - 3.5, x1 - x0, 7);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(x0, cy + 2.5, x1 - x0, 1.5);
+    const kx = x0 + v * (x1 - x0);
+    const kg = ctx.createLinearGradient(0, cy - 12, 0, cy + 12);
+    if (focus) { kg.addColorStop(0, '#7be0c1'); kg.addColorStop(0.45, '#2ec49c'); kg.addColorStop(1, '#0aa676'); }
+    else { kg.addColorStop(0, '#3fcfa8'); kg.addColorStop(0.45, '#0fbf90'); kg.addColorStop(1, '#008a61'); }
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+    fillRR(kx - 8, cy - 12, 16, 24, 4, kg, '#04382a', 1.6);
+    ctx.restore();
+  }
+  // звук: переключатель «включён / выключен»
+  function drawSoundSlot(r) {
+    const hov = S.hoverBtn === 'soundBtn';
+    slotBase(r, hov);
+    const cy = r.y + r.h / 2;
+    S.hits.soundBtn = { x: r.x, y: r.y, w: r.w, h: r.h };
+    ctxt('Звук', r.x + 24, cy + 9, 26, '#ffffff', 'left', 800, 0.66);
+    const on = !!S.musicOn;
+    const sx = r.x + 292, sw = 78, sh = 34;
+    fillRR(sx, cy - sh / 2, sw, sh, sh / 2, on ? '#0a8f68' : '#3c3c46', on ? '#1fd3a4' : '#6a6a76', 2);
+    const kx = on ? sx + sw - sh / 2 : sx + sh / 2;
+    ctx.beginPath(); ctx.arc(kx, cy + 1, sh / 2 - 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f6f6f6'; ctx.fill();
+    ctxt(on ? 'Включён' : 'Выключен', r.x + 388, cy + 9, 26, on ? '#9df0d6' : '#c7c3c9', 'left', 800, 0.72);
+  }
+  // маленькие кнопки в стиле макета: розовая активная, серая обычная
+  function drawMiniBtn(r, label, active, hov, name) {
+    S.hits[name] = r;
+    const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    if (active) {
+      g.addColorStop(0, hov ? '#f02a6e' : '#e30050');
+      g.addColorStop(1, hov ? '#c60e4c' : '#bd0041');
+      fillRR(r.x, r.y, r.w, r.h, 10, g, 'rgba(0,0,0,0.45)', 1.6);
+      ctxt(label, r.x + r.w / 2, r.y + r.h / 2 + 8, 24, '#ffffff', 'center', 900, 0.74);
+    } else {
+      g.addColorStop(0, hov ? '#c2bec2' : '#aaa6aa');
+      g.addColorStop(1, hov ? '#a19da1' : '#8e8a8e');
+      fillRR(r.x, r.y, r.w, r.h, 10, g, 'rgba(0,0,0,0.45)', 1.6);
+      ctxt(label, r.x + r.w / 2, r.y + r.h / 2 + 8, 24, '#3f3b3f', 'center', 900, 0.74);
+    }
+  }
+  // большие кнопки «Подтвердить» / «Назад» — картинки из макета (btn-ok.png, btn-back.png)
+  function drawBigBtn(r, label, primary, hov, name) {
+    S.hits[name] = r;
+    const k = primary ? 'btnok' : 'btnback';
+    if (ready(k)) {
+      ctx.save();
+      if (hov) { ctx.shadowColor = primary ? 'rgba(255,70,140,0.65)' : 'rgba(255,255,255,0.35)'; ctx.shadowBlur = 18; }
+      ctx.drawImage(IMG[k], r.x, r.y, r.w, r.h);
+      ctx.restore();
+      if (hov) {
+        ctx.save();
+        rr(r.x + 10, r.y + 8, r.w - 20, r.h - 22, 8);
+        ctx.fillStyle = primary ? 'rgba(255,255,255,0.15)' : 'rgba(255,255,255,0.2)';
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+    const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    if (primary) {
+      g.addColorStop(0, '#e30050'); g.addColorStop(1, '#bd0041');
+      fillRR(r.x, r.y, r.w, r.h, 12, g, 'rgba(0,0,0,0.45)', 1.6);
+      ctxt(label, r.x + r.w / 2, r.y + r.h / 2 + 11, 33, '#ffffff', 'center', 900, 0.78);
+    } else {
+      g.addColorStop(0, '#aaa6aa'); g.addColorStop(1, '#8e8a8e');
+      fillRR(r.x, r.y, r.w, r.h, 12, g, 'rgba(0,0,0,0.45)', 1.6);
+      ctxt(label, r.x + r.w / 2, r.y + r.h / 2 + 11, 33, '#3f3b3f', 'center', 900, 0.78);
+    }
+  }
+  function settingsBack() {
+    S.scene = (S.setFrom === 'play' || S.setFrom === 'over') ? S.setFrom : 'title';
+    S.setFrom = '';
+    S.hoverBtn = '';
+    dragVol = '';
+  }
+  function settingsConfirm() {
+    saveVolumes();
+    if (S.musicOn) sfx.click();
+    settingsBack();
+  }
+
   function drawSettings() {
-    ctx.fillStyle = 'rgba(6,3,8,0.72)';
+    // затемнение фона игры и плита-фон как на макете
+    ctx.fillStyle = 'rgba(6,3,8,0.86)';
     ctx.fillRect(0, 0, W, H);
-    const px = 340, py = 110, pw = 600, ph = 500;
-    const g = ctx.createLinearGradient(0, py, 0, py + ph);
-    g.addColorStop(0, 'rgba(30,16,28,0.97)');
-    g.addColorStop(1, 'rgba(12,6,14,0.97)');
-    fillRR(px, py, pw, ph, 20, g, 'rgba(255,170,220,0.45)', 2.2);
-    fillRR(px + 8, py + 8, pw - 16, ph - 16, 14, null, 'rgba(255,190,230,0.14)', 1.2);
-    txt('Настройки', 640, py + 54, F(30, 900), '#ffe6c9', 'center', 'rgba(20,6,16,0.8)', 4);
+    drawPlate(28, 84, 1224, 552);
 
-    // --- ползунок громкости
-    const slider = (label, value, name, y, color) => {
-      txt(label, px + 40, y, F(18, 700), '#f5e2ee', 'left');
-      txt(Math.round(value * 100) + '%', px + pw - 40, y, F(18, 800), color, 'right');
-      const r = { x: px + 40, y: y + 14, w: pw - 80, h: 26 };
-      S.hits[name] = r;
-      fillRR(r.x, r.y + 8, r.w, 10, 5, 'rgba(255,255,255,0.12)', 'rgba(255,190,220,0.25)', 1);
-      const fw = Math.round(r.w * clamp(value, 0, 1));
-      if (fw > 0) fillRR(r.x, r.y + 8, Math.max(10, fw), 10, 5, color);
-      const kx = r.x + fw;
-      ctx.beginPath(); ctx.arc(kx, r.y + 13, 11, 0, Math.PI * 2);
-      ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
-    };
-    slider('Громкость музыки', S.musicVol, 'volMusic', py + 110, '#ff5cb0');
-    slider('Громкость звуков', S.sfxVol, 'volSfx', py + 182, '#7fe26a');
+    for (const nm of ['volMaster', 'volSfx', 'volMusic']) {
+      S.hits[nm] = null; S.hits[nm + 'L'] = null; S.hits[nm + 'R'] = null;
+    }
+    S.hits.soundBtn = null; S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.confirmBtn = null; S.hits.backBtn = null;
 
-    // --- режим экрана
-    txt('Режим экрана', px + 40, py + 290, F(18, 700), '#f5e2ee', 'left');
+    ctxt('Настройки', 640, 138, 40, '#f4f2f4', 'center', 900, 0.8);
+
+    const RH = 64, RW = 560, LX = 60, RX = 660, Y1 = 158, Y2 = 234, Y3 = 310;
+    drawVolSlot({ x: LX, y: Y1, w: RW, h: RH }, 'masterVol', 'Общая громкость', 'volMaster');
+    drawVolSlot({ x: RX, y: Y1, w: RW, h: RH }, 'sfxVol', 'Звуковые эффекты', 'volSfx');
+    drawVolSlot({ x: LX, y: Y2, w: RW, h: RH }, 'musicVol', 'Музыка', 'volMusic');
+    drawSoundSlot({ x: RX, y: Y2, w: RW, h: RH });
+
+    // режим экрана: розовая активная, серая неактивная
+    const sr = { x: LX, y: Y3, w: 1160, h: RH };
+    slotBase(sr, false);
+    const scy = sr.y + sr.h / 2;
+    ctxt('Режим экрана', sr.x + 24, scy + 9, 26, '#ffffff', 'left', 800, 0.66);
     const full = !!document.fullscreenElement;
-    const opt = (r, name, label, active) => {
-      S.hits[name] = { ...r, active: true };
-      const hov = S.hoverBtn === name;
-      fillRR(r.x, r.y, r.w, r.h, 12, active ? '#ee4a8d' : (hov ? 'rgba(70,44,58,0.95)' : 'rgba(34,22,30,0.95)'), active ? '#ffd166' : 'rgba(255,190,220,0.4)', active ? 2.2 : 1.6);
-      txt((active ? '✓ ' : '') + label, r.x + r.w / 2, r.y + 34, F(18, 800), active ? '#fff' : '#ffe6f0', 'center');
-    };
-    opt({ x: px + 40, y: py + 308, w: 250, h: 54 }, 'fsBtn', 'Во весь экран', full);
-    opt({ x: px + 310, y: py + 308, w: 250, h: 54 }, 'winBtn', 'В окне', !full);
+    drawMiniBtn({ x: sr.x + 700, y: sr.y + 11, w: 270, h: 42 }, 'Во весь экран', full, S.hoverBtn === 'fsBtn', 'fsBtn');
+    drawMiniBtn({ x: sr.x + 982, y: sr.y + 11, w: 160, h: 42 }, 'В окне', !full, S.hoverBtn === 'winBtn', 'winBtn');
 
-    // --- назад
-    const r = { x: 640 - 120, y: py + ph - 86, w: 240, h: 54 };
-    S.hits.backBtn = r;
-    const hov = S.hoverBtn === 'backBtn';
-    const bg = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-    bg.addColorStop(0, hov ? '#ff77ae' : '#ee4a8d');
-    bg.addColorStop(1, hov ? '#d62d70' : '#a81c58');
-    fillRR(r.x, r.y, r.w, r.h, 14, bg, '#ffd166', 2.2);
-    txt('Назад', r.x + r.w / 2, r.y + 35, F(20, 800), '#fff', 'center', 'rgba(90,10,40,0.6)', 3);
+    // Подтвердить / Назад
+    drawBigBtn({ x: 310, y: 540, w: 400, h: 62 }, 'Подтвердить', true, S.hoverBtn === 'confirmBtn', 'confirmBtn');
+    drawBigBtn({ x: 730, y: 546, w: 260, h: 50 }, 'Назад', false, S.hoverBtn === 'backBtn', 'backBtn');
   }
 
   function drawOver() {
@@ -2032,11 +2161,12 @@
       S.hits.reroll = null; S.hits.play = null; S.hits.again = null;
       S.hits.start = null; S.hits.trickYes = null; S.hits.trickNo = null; S.hits.trickInfo = null;
       if (S.scene === 'title') {
-        S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.backBtn = null; S.hits.volMusic = null; S.hits.volSfx = null; S.hits.settingsGame = null;
+        S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.backBtn = null; S.hits.confirmBtn = null; S.hits.soundBtn = null;
+        S.hits.volMaster = null; S.hits.volMusic = null; S.hits.volSfx = null;
+        S.hits.settingsGame = null;
         drawTitle();
       } else {
         S.hits.startBtn = null; S.hits.settingsBtn = null; S.hits.settingsGame = null;
-        drawTitle();
         drawSettings();
       }
       ctx.restore();
@@ -2115,10 +2245,11 @@
   const bgm = new Audio('media/bukhich/bukhich-music.mp3?v=1');
   bgm.loop = true;
   bgm.preload = 'auto';
-  bgm.volume = S.musicVol;
+  bgm.volume = S.masterVol * S.musicVol;
 
   function musicStart() {
     if (!S.musicOn) return;
+    applyMusicGain();
     try {
       const p = bgm.play();
       if (p && p.catch) p.catch(() => {});
@@ -2133,8 +2264,8 @@
   function toggleMusic() {
     S.musicOn = !S.musicOn;
     try { localStorage.setItem(MUSIC_KEY, S.musicOn ? '1' : '0'); } catch (e) { /* ignore */ }
-    if (S.musicOn) { if (S.visible) musicStart(); } else musicStop();
-    sfx.click();
+    applyMusicGain();
+    if (S.musicOn) { if (S.visible) musicStart(); sfx.click(); } else musicStop();
   }
 
   // ------------------------------------------------------------ цикл
@@ -2207,10 +2338,19 @@
       else if (hit(p.x, p.y, S.hits.settingsBtn)) S.hoverBtn = 'settingsBtn';
     } else if (S.scene === 'settings') {
       if (hit(p.x, p.y, S.hits.backBtn)) S.hoverBtn = 'backBtn';
+      else if (hit(p.x, p.y, S.hits.confirmBtn)) S.hoverBtn = 'confirmBtn';
       else if (hit(p.x, p.y, S.hits.fsBtn)) S.hoverBtn = 'fsBtn';
       else if (hit(p.x, p.y, S.hits.winBtn)) S.hoverBtn = 'winBtn';
-      else if (hit(p.x, p.y, S.hits.volMusic)) S.hoverBtn = 'volMusic';
+      else if (hit(p.x, p.y, S.hits.soundBtn)) S.hoverBtn = 'soundBtn';
+      else if (hit(p.x, p.y, S.hits.volMasterL)) S.hoverBtn = 'volMasterL';
+      else if (hit(p.x, p.y, S.hits.volMasterR)) S.hoverBtn = 'volMasterR';
+      else if (hit(p.x, p.y, S.hits.volSfxL)) S.hoverBtn = 'volSfxL';
+      else if (hit(p.x, p.y, S.hits.volSfxR)) S.hoverBtn = 'volSfxR';
+      else if (hit(p.x, p.y, S.hits.volMusicL)) S.hoverBtn = 'volMusicL';
+      else if (hit(p.x, p.y, S.hits.volMusicR)) S.hoverBtn = 'volMusicR';
+      else if (hit(p.x, p.y, S.hits.volMaster)) S.hoverBtn = 'volMaster';
       else if (hit(p.x, p.y, S.hits.volSfx)) S.hoverBtn = 'volSfx';
+      else if (hit(p.x, p.y, S.hits.volMusic)) S.hoverBtn = 'volMusic';
     } else if (S.scene === 'over') {
       if (hit(p.x, p.y, S.hits.again)) S.hoverBtn = 'again';
     } else if (S.scene === 'play') {
@@ -2254,19 +2394,23 @@
   }
 
   let dragVol = '';
+  const VOL_HIT = { masterVol: 'volMaster', sfxVol: 'volSfx', musicVol: 'volMusic' };
   const volFromX = (r, x) => clamp((x - r.x) / r.w, 0, 1);
+  function volNudge(key, d) { setVolume(key, Math.round((S[key] + d) * 100) / 100); }
   canvas.addEventListener('mousedown', (e) => {
     if (!S.visible || S.scene !== 'settings') return;
     const p = cpos(e);
-    if (hit(p.x, p.y, S.hits.volMusic)) { dragVol = 'musicVol'; setVolume('musicVol', volFromX(S.hits.volMusic, p.x)); }
-    else if (hit(p.x, p.y, S.hits.volSfx)) { dragVol = 'sfxVol'; setVolume('sfxVol', volFromX(S.hits.volSfx, p.x)); }
+    for (const key of ['masterVol', 'sfxVol', 'musicVol']) {
+      const r = S.hits[VOL_HIT[key]];
+      if (r && hit(p.x, p.y, r)) { dragVol = key; setVolume(key, volFromX(r, p.x)); return; }
+    }
   });
   window.addEventListener('mouseup', () => { dragVol = ''; });
   canvas.addEventListener('mousemove', (e) => {
     if (!S.visible) return;
     const p = cpos(e);
     if (dragVol && S.scene === 'settings') {
-      const r = dragVol === 'musicVol' ? S.hits.volMusic : S.hits.volSfx;
+      const r = S.hits[VOL_HIT[dragVol]];
       if (r) setVolume(dragVol, volFromX(r, p.x));
       updateHover(p);
       return;
@@ -2288,17 +2432,17 @@
       return;
     }
     if (S.scene === 'settings') {
-      if (hit(p.x, p.y, S.hits.backBtn)) { sfx.click(); S.scene = (S.setFrom === 'play' || S.setFrom === 'over') ? S.setFrom : 'title'; S.setFrom = ''; S.hoverBtn = ''; return; }
+      if (hit(p.x, p.y, S.hits.backBtn)) { sfx.click(); settingsBack(); return; }
+      if (hit(p.x, p.y, S.hits.confirmBtn)) { settingsConfirm(); return; }
       if (hit(p.x, p.y, S.hits.fsBtn)) { enterFullscreen(); return; }
       if (hit(p.x, p.y, S.hits.winBtn)) { exitFullscreen(); return; }
-      const setVol = (r, key) => {
-        if (!hit(p.x, p.y, r)) return false;
-        const v = clamp((p.x - r.x) / r.w, 0, 1);
-        setVolume(key, v);
-        return true;
-      };
-      if (setVol(S.hits.volMusic, 'musicVol')) return;
-      if (setVol(S.hits.volSfx, 'sfxVol')) return;
+      if (hit(p.x, p.y, S.hits.soundBtn)) { toggleMusic(); return; }
+      for (const key of ['masterVol', 'sfxVol', 'musicVol']) {
+        if (hit(p.x, p.y, S.hits[VOL_HIT[key] + 'L'])) { volNudge(key, -0.05); return; }
+        if (hit(p.x, p.y, S.hits[VOL_HIT[key] + 'R'])) { volNudge(key, 0.05); return; }
+        const r = S.hits[VOL_HIT[key]];
+        if (r && hit(p.x, p.y, r)) { setVolume(key, volFromX(r, p.x)); return; }
+      }
       return;
     }
     if (S.scene === 'over') {
@@ -2350,7 +2494,8 @@
       return;
     }
     if (S.scene === 'settings') {
-      if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); S.scene = (S.setFrom === 'play' || S.setFrom === 'over') ? S.setFrom : 'title'; S.setFrom = ''; }
+      if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); settingsBack(); }
+      else if (k === 'Enter' || k === ' ') { e.preventDefault(); settingsConfirm(); }
       return;
     }
     if (S.scene === 'over') {
@@ -2427,10 +2572,12 @@
     show, hide, setVisible,
     restart: startGame,
     toggleFullscreen: toggleFs,
-    musicState: () => ({ on: S.musicOn, vol: S.musicVol, sfxVol: S.sfxVol, paused: bgm.paused, ready: bgm.readyState, src: bgm.currentSrc, t: bgm.currentTime }),
+    musicState: () => ({ on: S.musicOn, masterVol: S.masterVol, vol: S.musicVol, sfxVol: S.sfxVol, gain: bgm.volume, paused: bgm.paused, ready: bgm.readyState, src: bgm.currentSrc, t: bgm.currentTime }),
     setVolume,
     toMenu: () => { S.scene = 'title'; S.setFrom = ''; },
-    openSettings: () => { if (S.scene === 'title' || S.scene === 'settings') S.scene = 'settings'; },
+    openSettings: () => { if (S.scene === 'title' || S.scene === 'settings') { S.setFrom = 'title'; S.scene = 'settings'; } },
+    closeSettings: settingsBack,
+    confirmSettings: settingsConfirm,
     hits: () => S.hits,
   };
 })();
