@@ -1359,7 +1359,6 @@
     panel.addColorStop(0, '#170c12');
     panel.addColorStop(1, '#070406');
     fillRR(bx + 6, by + 6, bw - 12, bh - 12, 6, panel, 'rgba(255,220,200,0.16)', 1.2);
-    drawDrunkMeters();
     if (!b) { ctx.restore(); return; }
     txt(b.name, bx + bw / 2, by + 40, F(22, 800), '#ffe6c9', 'center');
     const valStr = b.value >= 0 ? 'Крепость: +' + b.value : 'Крепость: ' + signed(b.value);
