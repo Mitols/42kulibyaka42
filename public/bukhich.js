@@ -41,6 +41,7 @@
   loadImg('b_milk', 'media/bukhich/bott-milk.png?v=1');
   loadImg('board', 'media/bukhich/scoreboard.png?v=1');
   loadImg('trick', 'media/bukhich/trick.png?v=1');
+  loadImg('menu', 'media/bukhich/menu.png?v=1');
   function ready(k) {
     const im = IMG[k];
     return !!(im && im.complete && im.naturalWidth > 0);
@@ -65,7 +66,7 @@
     o.frequency.setValueAtTime(freq, t0);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol || 0.08, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, (vol || 0.08) * S.sfxVol), t0 + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g); g.connect(a.destination);
     o.start(t0); o.stop(t0 + dur + 0.03);
@@ -83,7 +84,7 @@
     f.type = 'lowpass';
     f.frequency.value = cutoff || 1200;
     const g = a.createGain();
-    g.gain.value = vol || 0.12;
+    g.gain.value = Math.max(0.0001, (vol || 0.12) * S.sfxVol);
     src.connect(f); f.connect(g); g.connect(a.destination);
     src.start();
   }
@@ -230,7 +231,7 @@
 
   // ------------------------------------------------------------ состояние
   const S = {
-    scene: 'title', // title | play | over
+    scene: 'title', // menu | settings | play | over
     phase: 'cards', // tray | cards | aim | anim | puke | over
     visible: false, raf: 0, last: 0, now: 0,
     level: 1, round: 1, turn: 1, coins: START_COINS,
@@ -247,14 +248,33 @@
     peekTrick: false,
     dialog: '',
     expr: 'grin', exprUntil: 0,
-    musicOn: true,
+    musicOn: true, musicVol: 0.6, sfxVol: 0.8,
     floats: [], shake: 0, flash: 0, puke: null,
     over: null, overAt: 0, wins: 0, loses: 0,
     timers: [],
-    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, music: null, trickYes: null, trickNo: null, trickInfo: null },
+    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, music: null, trickYes: null, trickNo: null, trickInfo: null, startBtn: null, settingsBtn: null, backBtn: null, fsBtn: null, winBtn: null, volMusic: null, volSfx: null },
   };
 
-  try { if (localStorage.getItem('kulebaka_bukhich_music') === '0') S.musicOn = false; } catch (e) { /* ignore */ }
+  try {
+    if (localStorage.getItem('kulebaka_bukhich_music') === '0') S.musicOn = false;
+    const mv = parseFloat(localStorage.getItem('kulebaka_bukhich_mvol'));
+    if (!isNaN(mv)) S.musicVol = Math.max(0, Math.min(1, mv));
+    const sv = parseFloat(localStorage.getItem('kulebaka_bukhich_svol'));
+    if (!isNaN(sv)) S.sfxVol = Math.max(0, Math.min(1, sv));
+  } catch (e) { /* ignore */ }
+  function setVolume(key, v) {
+    const val = clamp(v, 0, 1);
+    S[key] = val;
+    if (key === 'musicVol') { try { bgm.volume = val; } catch (e) { /* ignore */ } }
+    if (key === 'sfxVol') sfx.click();
+    saveVolumes();
+  }
+  function saveVolumes() {
+    try {
+      localStorage.setItem('kulebaka_bukhich_mvol', String(S.musicVol));
+      localStorage.setItem('kulebaka_bukhich_svol', String(S.sfxVol));
+    } catch (e) { /* ignore */ }
+  }
 
   const hit = (x, y, r) => !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
@@ -1849,48 +1869,93 @@
   }
 
   // ------------------------------------------------------------ титул и финал
+  // экран меню: картинка меню и две кнопки — «Начать игру» и «Настройки»
   function drawTitle() {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, 'rgba(8,3,12,0.25)');
-    g.addColorStop(0.55, 'rgba(8,3,12,0.45)');
-    g.addColorStop(1, 'rgba(8,3,12,0.88)');
+    if (ready('menu')) {
+      ctx.drawImage(IMG.menu, 0, 0, W, H);
+    } else {
+      ctx.fillStyle = '#1a0f14';
+      ctx.fillRect(0, 0, W, H);
+    }
+    // лёгкое затемнение под кнопками
+    const g = ctx.createLinearGradient(0, 360, 0, H);
+    g.addColorStop(0, 'rgba(6,3,8,0)');
+    g.addColorStop(1, 'rgba(6,3,8,0.55)');
     ctx.fillStyle = g;
+    ctx.fillRect(0, 360, W, H - 360);
+
+    const btn = (r, name, label, primary) => {
+      S.hits[name] = r;
+      const hov = S.hoverBtn === name;
+      const bg = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+      if (primary) {
+        bg.addColorStop(0, hov ? '#ff77ae' : '#ee4a8d');
+        bg.addColorStop(1, hov ? '#d62d70' : '#a81c58');
+      } else {
+        bg.addColorStop(0, hov ? '#3a2a3e' : 'rgba(22,14,22,0.94)');
+        bg.addColorStop(1, hov ? '#2a1e2e' : 'rgba(10,7,12,0.94)');
+      }
+      ctx.save();
+      if (hov || primary) { ctx.shadowColor = primary ? 'rgba(255,110,170,0.55)' : 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 18; }
+      fillRR(r.x, r.y, r.w, r.h, primary ? 16 : 14, bg, primary ? '#ffd166' : 'rgba(255,190,220,0.45)', primary ? 2.4 : 2);
+      ctx.restore();
+      txt(label, r.x + r.w / 2, r.y + r.h / 2 + (primary ? 9 : 8), primary ? '900 26px "Segoe UI", Arial, sans-serif' : F(22, 800), primary ? '#fff' : '#ffe6f0', 'center', primary ? 'rgba(90,10,40,0.65)' : 'rgba(10,4,12,0.7)', primary ? 4 : 3);
+    };
+    const bw = 320, bh = 66;
+    btn({ x: 640 - bw / 2, y: 556, w: bw, h: bh }, 'startBtn', 'Начать игру', true);
+    btn({ x: 640 - bw / 2, y: 632, w: bw, h: 56 }, 'settingsBtn', 'Настройки', false);
+  }
+
+  // экран «Настройки» из меню: громкость музыки и звуков, режим экрана
+  function drawSettings() {
+    ctx.fillStyle = 'rgba(6,3,8,0.72)';
     ctx.fillRect(0, 0, W, H);
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.font = '900 108px "Arial Black", Impact, "Segoe UI", sans-serif';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 14;
-    ctx.strokeStyle = '#2a0a1e';
-    ctx.strokeText('БУХИЧ', 640, 132);
-    const tg = ctx.createLinearGradient(0, 44, 0, 140);
-    tg.addColorStop(0, '#fff2b0');
-    tg.addColorStop(0.5, '#ffb0d8');
-    tg.addColorStop(1, '#ff4f9c');
-    ctx.fillStyle = tg;
-    ctx.fillText('БУХИЧ', 640, 132);
-    ctx.restore();
-    txt('русская рулетка с алкоголем · бой с mitols', 640, 178, F(22, 700), '#ffe0f0', 'center', 'rgba(10,3,12,0.85)', 5);
+    const px = 340, py = 110, pw = 600, ph = 500;
+    const g = ctx.createLinearGradient(0, py, 0, py + ph);
+    g.addColorStop(0, 'rgba(30,16,28,0.97)');
+    g.addColorStop(1, 'rgba(12,6,14,0.97)');
+    fillRR(px, py, pw, ph, 20, g, 'rgba(255,170,220,0.45)', 2.2);
+    fillRR(px + 8, py + 8, pw - 16, ph - 16, 14, null, 'rgba(255,190,230,0.14)', 1.2);
+    txt('Настройки', 640, py + 54, F(30, 900), '#ffe6c9', 'center', 'rgba(20,6,16,0.8)', 4);
 
-    const rules = [
-      'Сначала поднос: три бутылки (содержимое рюмок перемешано), бонус за стол и кнопка «Проверить руку».',
-      'Спирты: Хеллмот +1, Хеллтекила +5, Хеллспиритус +9, Люцифабсент +1, Бельфемёд +1, Мамонтро +5, Сатаводка +5.',
-      'Карту даёт выпитый стакан: база — «Проверка», «Две руки», «Охлаждение»; особые бутылки — своя карта + базовая.',
-      'В руке до 5 карт: лишние выкидываешь кликом. За стол платят монетами: 1+1+1 — 10, 1+1+5 — 25, 5+5+1 — 39.',
-      `Предел: ${YOU_LIMIT} / ${MITOLS_LIMIT}. Каждые 3 рюмки mitols — окно «Трюк mitols»: принять или заменить за монеты. Наведи на бутылку или рюмку — справа описание.`,
-    ];
-    fillRR(270, 428, 740, 152, 14, 'rgba(14,6,18,0.78)', 'rgba(255,150,210,0.35)', 1.5);
-    rules.forEach((t, i) => txt(t, 640, 456 + i * 25, F(13.5, 600), '#f3dcf0', 'center'));
+    // --- ползунок громкости
+    const slider = (label, value, name, y, color) => {
+      txt(label, px + 40, y, F(18, 700), '#f5e2ee', 'left');
+      txt(Math.round(value * 100) + '%', px + pw - 40, y, F(18, 800), color, 'right');
+      const r = { x: px + 40, y: y + 14, w: pw - 80, h: 26 };
+      S.hits[name] = r;
+      fillRR(r.x, r.y + 8, r.w, 10, 5, 'rgba(255,255,255,0.12)', 'rgba(255,190,220,0.25)', 1);
+      const fw = Math.round(r.w * clamp(value, 0, 1));
+      if (fw > 0) fillRR(r.x, r.y + 8, Math.max(10, fw), 10, 5, color);
+      const kx = r.x + fw;
+      ctx.beginPath(); ctx.arc(kx, r.y + 13, 11, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
+    };
+    slider('Громкость музыки', S.musicVol, 'volMusic', py + 110, '#ff5cb0');
+    slider('Громкость звуков', S.sfxVol, 'volSfx', py + 182, '#7fe26a');
 
-    const r = { x: 520, y: 592, w: 240, h: 62 };
-    S.hits.start = r;
-    const hov = S.hoverBtn === 'start';
+    // --- режим экрана
+    txt('Режим экрана', px + 40, py + 290, F(18, 700), '#f5e2ee', 'left');
+    const full = !!document.fullscreenElement;
+    const opt = (r, name, label, active) => {
+      S.hits[name] = { ...r, active: true };
+      const hov = S.hoverBtn === name;
+      fillRR(r.x, r.y, r.w, r.h, 12, active ? '#ee4a8d' : (hov ? 'rgba(70,44,58,0.95)' : 'rgba(34,22,30,0.95)'), active ? '#ffd166' : 'rgba(255,190,220,0.4)', active ? 2.2 : 1.6);
+      txt((active ? '✓ ' : '') + label, r.x + r.w / 2, r.y + 34, F(18, 800), active ? '#fff' : '#ffe6f0', 'center');
+    };
+    opt({ x: px + 40, y: py + 308, w: 250, h: 54 }, 'fsBtn', 'Во весь экран', full);
+    opt({ x: px + 310, y: py + 308, w: 250, h: 54 }, 'winBtn', 'В окне', !full);
+
+    // --- назад
+    const r = { x: 640 - 120, y: py + ph - 86, w: 240, h: 54 };
+    S.hits.backBtn = r;
+    const hov = S.hoverBtn === 'backBtn';
     const bg = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
     bg.addColorStop(0, hov ? '#ff77ae' : '#ee4a8d');
     bg.addColorStop(1, hov ? '#d62d70' : '#a81c58');
-    fillRR(r.x, r.y, r.w, r.h, 16, bg, '#ffd166', 2.4);
-    txt('ИГРАТЬ', 640, r.y + 42, '900 28px "Segoe UI", Arial, sans-serif', '#fff', 'center', 'rgba(90,10,40,0.65)', 4);
-    txt('клик по карте — сыграть · Enter — выбор рюмки · 1 2 3 — рюмка · Z — замена · M — музыка · F — во весь экран', 640, 698, F(12.5, 600), 'rgba(255,225,240,0.6)', 'center');
+    fillRR(r.x, r.y, r.w, r.h, 14, bg, '#ffd166', 2.2);
+    txt('Назад', r.x + r.w / 2, r.y + 35, F(20, 800), '#fff', 'center', 'rgba(90,10,40,0.6)', 3);
   }
 
   function drawOver() {
@@ -1936,14 +2001,20 @@
     if (ready('bg')) ctx.drawImage(IMG.bg, 0, 0, W, H);
     else { ctx.fillStyle = '#150818'; ctx.fillRect(0, 0, W, H); }
 
-    if (S.scene === 'title') {
+    if (S.scene === 'title' || S.scene === 'settings') {
       S.hits.glasses = [null, null, null];
       S.hits.bottles = [null, null, null];
       S.hits.cards = [];
       S.hits.reroll = null; S.hits.play = null; S.hits.again = null;
-      drawChar();
-      redrawBgRegion(0, COUNTER_Y, W, H - COUNTER_Y);
-      drawTitle();
+      S.hits.start = null; S.hits.trickYes = null; S.hits.trickNo = null; S.hits.trickInfo = null;
+      if (S.scene === 'title') {
+        S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.backBtn = null; S.hits.volMusic = null; S.hits.volSfx = null;
+        drawTitle();
+      } else {
+        S.hits.startBtn = null; S.hits.settingsBtn = null;
+        drawTitle();
+        drawSettings();
+      }
       ctx.restore();
       return;
     }
@@ -2020,7 +2091,7 @@
   const bgm = new Audio('media/bukhich/bukhich-music.mp3?v=1');
   bgm.loop = true;
   bgm.preload = 'auto';
-  bgm.volume = 0.6;
+  bgm.volume = S.musicVol;
 
   function musicStart() {
     if (!S.musicOn) return;
@@ -2085,6 +2156,7 @@
   }
   function hide() {
     S.visible = false;
+    if (S.scene === 'settings') S.scene = 'title';
     S.hover = -1; S.hoverCard = -1; S.hoverBtn = ''; S.hoverBottle = -1; S.flipT = 0;
     musicStop();
     if (wrap && document.fullscreenElement === wrap) {
@@ -2107,7 +2179,14 @@
     S.hoverBottle = -1;
     S.hoverGlass = -1;
     if (S.scene === 'title') {
-      if (hit(p.x, p.y, S.hits.start)) S.hoverBtn = 'start';
+      if (hit(p.x, p.y, S.hits.startBtn)) S.hoverBtn = 'startBtn';
+      else if (hit(p.x, p.y, S.hits.settingsBtn)) S.hoverBtn = 'settingsBtn';
+    } else if (S.scene === 'settings') {
+      if (hit(p.x, p.y, S.hits.backBtn)) S.hoverBtn = 'backBtn';
+      else if (hit(p.x, p.y, S.hits.fsBtn)) S.hoverBtn = 'fsBtn';
+      else if (hit(p.x, p.y, S.hits.winBtn)) S.hoverBtn = 'winBtn';
+      else if (hit(p.x, p.y, S.hits.volMusic)) S.hoverBtn = 'volMusic';
+      else if (hit(p.x, p.y, S.hits.volSfx)) S.hoverBtn = 'volSfx';
     } else if (S.scene === 'over') {
       if (hit(p.x, p.y, S.hits.again)) S.hoverBtn = 'again';
     } else if (S.scene === 'play') {
@@ -2150,12 +2229,29 @@
     canvas.style.cursor = active ? 'pointer' : 'default';
   }
 
+  let dragVol = '';
+  const volFromX = (r, x) => clamp((x - r.x) / r.w, 0, 1);
+  canvas.addEventListener('mousedown', (e) => {
+    if (!S.visible || S.scene !== 'settings') return;
+    const p = cpos(e);
+    if (hit(p.x, p.y, S.hits.volMusic)) { dragVol = 'musicVol'; setVolume('musicVol', volFromX(S.hits.volMusic, p.x)); }
+    else if (hit(p.x, p.y, S.hits.volSfx)) { dragVol = 'sfxVol'; setVolume('sfxVol', volFromX(S.hits.volSfx, p.x)); }
+  });
+  window.addEventListener('mouseup', () => { dragVol = ''; });
   canvas.addEventListener('mousemove', (e) => {
     if (!S.visible) return;
-    updateHover(cpos(e));
+    const p = cpos(e);
+    if (dragVol && S.scene === 'settings') {
+      const r = dragVol === 'musicVol' ? S.hits.volMusic : S.hits.volSfx;
+      if (r) setVolume(dragVol, volFromX(r, p.x));
+      updateHover(p);
+      return;
+    }
+    updateHover(p);
   });
   canvas.addEventListener('mouseleave', () => {
     S.hover = -1; S.hoverCard = -1; S.hoverBtn = ''; S.hoverBottle = -1; S.hoverGlass = -1;
+    dragVol = '';
   });
 
   canvas.addEventListener('click', (e) => {
@@ -2163,7 +2259,22 @@
     musicKick();
     const p = cpos(e);
     if (S.scene === 'title') {
-      if (hit(p.x, p.y, S.hits.start)) startGame();
+      if (hit(p.x, p.y, S.hits.startBtn)) { sfx.click(); startGame(); }
+      else if (hit(p.x, p.y, S.hits.settingsBtn)) { sfx.click(); S.scene = 'settings'; S.hoverBtn = ''; }
+      return;
+    }
+    if (S.scene === 'settings') {
+      if (hit(p.x, p.y, S.hits.backBtn)) { sfx.click(); S.scene = 'title'; S.hoverBtn = ''; return; }
+      if (hit(p.x, p.y, S.hits.fsBtn)) { enterFullscreen(); return; }
+      if (hit(p.x, p.y, S.hits.winBtn)) { exitFullscreen(); return; }
+      const setVol = (r, key) => {
+        if (!hit(p.x, p.y, r)) return false;
+        const v = clamp((p.x - r.x) / r.w, 0, 1);
+        setVolume(key, v);
+        return true;
+      };
+      if (setVol(S.hits.volMusic, 'musicVol')) return;
+      if (setVol(S.hits.volSfx, 'sfxVol')) return;
       return;
     }
     if (S.scene === 'over') {
@@ -2203,10 +2314,19 @@
 
   window.addEventListener('keydown', (e) => {
     if (!S.visible) return;
-    musicKick();
     const k = e.key;
+    // в меню и настройках Бухича клавиши не должны закрывать окно настроек приложения
+    if ((S.scene === 'title' || S.scene === 'settings') && (k === 'Escape' || k === 'Backspace' || k === 'Enter' || k === ' ')) {
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    }
+    musicKick();
     if (S.scene === 'title') {
       if (k === 'Enter' || k === ' ') { e.preventDefault(); startGame(); }
+      return;
+    }
+    if (S.scene === 'settings') {
+      if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); S.scene = 'title'; }
       return;
     }
     if (S.scene === 'over') {
@@ -2234,7 +2354,7 @@
     } else if (k === 'f' || k === 'F' || k === 'а' || k === 'А') {
       toggleFs();
     }
-  });
+  }, true);
 
   // ------------------------------------------------------------ полный экран
   let wrap = null;
@@ -2245,16 +2365,21 @@
     const on = wrap && document.fullscreenElement === wrap;
     fsBtn.textContent = on ? 'Свернуть (F)' : 'Во весь экран (F)';
   }
-  function toggleFs() {
-    if (!wrap) return;
+  function enterFullscreen() {
+    if (!wrap || document.fullscreenElement === wrap) return;
+    if (wrap.requestFullscreen) wrap.requestFullscreen().catch(() => {});
+  }
+  function exitFullscreen() {
     if (document.fullscreenElement === wrap) {
       try { document.exitFullscreen(); } catch (e) { /* ignore */ }
-    } else if (wrap.requestFullscreen) {
-      wrap.requestFullscreen().catch(() => {});
     }
   }
+  function toggleFs() {
+    if (!wrap) return;
+    if (document.fullscreenElement === wrap) exitFullscreen(); else enterFullscreen();
+  }
   if (fsBtn) fsBtn.addEventListener('click', (e) => { e.preventDefault(); toggleFs(); });
-  document.addEventListener('fullscreenchange', () => { setFsLabel(); setTimeout(() => { fitCanvas(); render(); }, 60); });
+  document.addEventListener('fullscreenchange', () => { setFsLabel(); setTimeout(() => { fitCanvas(); render(); }, 60); if (S.scene === 'settings') render(); });
   setFsLabel();
 
   window.addEventListener('resize', () => { if (S.visible) { fitCanvas(); render(); } });
@@ -2278,7 +2403,10 @@
     show, hide, setVisible,
     restart: startGame,
     toggleFullscreen: toggleFs,
-    musicState: () => ({ on: S.musicOn, paused: bgm.paused, ready: bgm.readyState, src: bgm.currentSrc, t: bgm.currentTime }),
+    musicState: () => ({ on: S.musicOn, vol: S.musicVol, sfxVol: S.sfxVol, paused: bgm.paused, ready: bgm.readyState, src: bgm.currentSrc, t: bgm.currentTime }),
+    setVolume,
+    toMenu: () => { S.scene = 'title'; },
+    openSettings: () => { if (S.scene === 'title' || S.scene === 'settings') S.scene = 'settings'; },
     hits: () => S.hits,
   };
 })();
