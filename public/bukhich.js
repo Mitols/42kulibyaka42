@@ -167,7 +167,7 @@
     you: { drunk: 0, limit: YOU_LIMIT },
     mitols: { drunk: 0, limit: MITOLS_LIMIT },
     glasses: [],
-    bottles: [], trayT: 1, trayPulse: 0, trayHold: 0, lastReward: 0,
+    bottles: [], trayT: 1, trayPulse: 0, lastReward: 0,
     hand: [], sel: -1,
     hover: -1, hoverCard: -1, hoverBtn: '',
     aimCard: false,
@@ -263,7 +263,7 @@
     S.expr = 'grin'; S.exprUntil = 0; S.lastReward = 0;
     S.scene = 'play';
     newTurn(true);
-    say('Смотри, что на подносе. Сейчас эти рюмки разойдутся по столу.');
+    say('Смотри, что на подносе: можно заменить или жать «Играть».');
     sfx.click();
   }
 
@@ -273,7 +273,7 @@
     S.sel = -1; S.rerollFree = true; S.busy = false;
     S.hover = -1; S.hoverCard = -1;
     S.phase = 'tray';
-    S.trayT = 0; S.trayHold = 0;
+    S.trayT = 0;
     if (!first) {
       const base = pick(['Твой ход.', 'Ещё по одной?', 'Не тяни.', 'Смелее.', 'Рюмки ждут.']);
       say(S.lastReward ? base + ' За стол +' + S.lastReward + ' монет.' : base);
@@ -285,11 +285,11 @@
   function toCards() {
     if (S.scene !== 'play' || S.phase !== 'tray') return;
     S.phase = 'cards';
-    S.trayT = 0; S.trayPulse = 0; S.trayHold = 0;
+    S.trayT = 0; S.trayPulse = 0;
     S.hover = -1; S.hoverCard = -1;
     for (const g of S.glasses) if (g) g.pop = 0.7;
     sfx.select();
-    say('На столе: ' + tableLine(S.bottles) + '. За стол получишь ' + tablePayout(S.bottles) + ' монет.');
+    say('Рюмки на столе. Разыграй карту или жми «Играть».');
   }
 
   // из фазы карт — в выбор рюмки
@@ -505,7 +505,7 @@
 
   function reroll() {
     if (S.scene !== 'play' || S.busy) return;
-    if (S.phase !== 'cards') return;
+    if (S.phase !== 'cards' && S.phase !== 'tray') return;
     if (!S.rerollFree) {
       if (S.coins < REROLL_COST) { say('Не хватает монет на замену бутылок.'); return; }
       S.coins -= REROLL_COST;
@@ -514,7 +514,6 @@
     S.glasses = rollSet();
     S.aimCard = false;
     S.phase = 'tray';
-    S.trayHold = 0;
     S.hover = -1;
     sfx.reload();
     say('Замена: на подносе новые бутылки.');
@@ -677,7 +676,6 @@
   const TRAY_SRC_BOARD_BOTTOM = 276;  // где доска заканчивается на картинке
   const TRAY_CHAIN_SLICE = 96;        // верхние строки картинки — только цепи
   const TRAY_BOARD_BOTTOM = Math.round(TRAY_BOARD_TOP + (TRAY_SRC_BOARD_BOTTOM - TRAY_SRC_BOARD_TOP) * TRAY_SCALE);
-  const TRAY_HOLD = 2.1;              // сколько секунд показываются бутылки, прежде чем появятся рюмки
   const TRAY_OFF = 460;               // на сколько пикселей поднос спрятан над экраном
   const BOTTLE_X = [488, 640, 792];
   const BOTTLE_SCALE = 1.3;
@@ -872,17 +870,41 @@
       drawBottleLabel(kind, bx, TRAY_BOARD_BOTTOM + 24 + off);
     }
 
-    // награда за стол
-    const reward = tablePayout(S.bottles);
-    const label = 'Награда за стол: +' + reward;
-    const font = F(19, 800);
-    ctx.font = font;
-    const tw = ctx.measureText(label).width;
-    const ic = 15;
-    const startX = 640 - (tw + ic * 2 + 8) / 2;
-    drawOrb(startX + ic, TRAY_BOARD_BOTTOM + 54 + off, ic);
-    txt(label, startX + ic * 2 + 8, TRAY_BOARD_BOTTOM + 61 + off, font, '#ffe08a', 'left', 'rgba(14,6,14,0.95)', 5);
     ctx.restore();
+  }
+
+  // нижняя панель «Бонус за челлендж» на экране подноса: сколько монет дадут после «Играть»
+  function drawBonusPanel() {
+    if (!S.bottles || !S.bottles.length) return;
+    const px = 356, py = 574, pw = 568, ph = 126;
+    const reward = tablePayout(S.bottles);
+    const sum = tableSum(S.bottles);
+    const bonus = reward - sum;
+    const g = ctx.createLinearGradient(0, py, 0, py + ph);
+    g.addColorStop(0, 'rgba(28,12,24,0.94)');
+    g.addColorStop(1, 'rgba(12,5,12,0.95)');
+    fillRR(px, py, pw, ph, 16, g, 'rgba(255,170,220,0.45)', 1.6);
+    fillRR(px + 6, py + 6, pw - 12, ph - 12, 12, null, 'rgba(255,190,230,0.14)', 1);
+    // розовая лента-заголовок
+    const rw = 252, rh = 28, rx = 640 - rw / 2, ry = py - 14;
+    const rg = ctx.createLinearGradient(0, ry, 0, ry + rh);
+    rg.addColorStop(0, '#ff5c9a');
+    rg.addColorStop(1, '#d41460');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(rx - 16, ry + 5); ctx.lineTo(rx, ry + 5); ctx.lineTo(rx, ry + rh - 5); ctx.lineTo(rx - 16, ry + rh - 5); ctx.lineTo(rx - 7, ry + rh / 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(rx + rw + 16, ry + 5); ctx.lineTo(rx + rw, ry + 5); ctx.lineTo(rx + rw, ry + rh - 5); ctx.lineTo(rx + rw + 16, ry + rh - 5); ctx.lineTo(rx + rw + 7, ry + rh / 2); ctx.closePath(); ctx.fill();
+    fillRR(rx, ry, rw, rh, 3, rg);
+    txt('Бонус за челлендж', 640, ry + 20, F(15, 800), '#ffffff', 'center', 'rgba(120,10,60,0.6)', 3);
+    // расшифровка
+    const vals = S.bottles.map((k) => (BOTTLES[k] ? BOTTLES[k].value : 0));
+    txt('Базовые очки: ' + vals.join(' + ') + ' = ' + sum, px + 26, py + 48, F(17, 700), '#fff3fb', 'left', 'rgba(10,3,12,0.8)', 3);
+    txt('Надбавка за крепость: +' + bonus, px + 26, py + 73, F(17, 700), '#fff3fb', 'left', 'rgba(10,3,12,0.8)', 3);
+    txt('выплатят после нажатия «Играть»', px + 26, py + 102, F(12.5, 600), 'rgba(255,225,240,0.6)', 'left');
+    // итог с иконкой монеты
+    drawOrb(px + pw - 114, py + 62, 20);
+    txt('+' + reward, px + pw - 86, py + 76, F(36, 900), '#ffffff', 'left', 'rgba(10,3,12,0.85)', 5);
   }
 
   function drawGlass(i) {
@@ -1250,7 +1272,7 @@
   // «Замена» — розовая кисть-лента с белой надписью, валютой и ценой
   function drawReroll() {
     const r = { x: 40, y: 598, w: 268, h: 114 };
-    const can = S.scene === 'play' && S.phase === 'cards' && !S.busy && (S.rerollFree || S.coins >= REROLL_COST);
+    const can = S.scene === 'play' && (S.phase === 'cards' || S.phase === 'tray') && !S.busy && (S.rerollFree || S.coins >= REROLL_COST);
     S.hits.reroll = { ...r, active: can };
     const hov = S.hoverBtn === 'reroll' && can;
     ctx.save();
@@ -1284,7 +1306,7 @@
   // «Играть» — тёмная пилюля с белой надписью
   function drawPlayBtn() {
     const r = { x: 1016, y: 624, w: 244, h: 78 };
-    const can = S.phase === 'cards' && !S.busy;
+    const can = (S.phase === 'cards' || S.phase === 'tray') && !S.busy;
     S.hits.play = { ...r, active: can };
     const hov = S.hoverBtn === 'play' && can;
     fillRR(r.x, r.y, r.w, r.h, 39, can ? (hov ? '#2c2532' : '#17131a') : 'rgba(23,19,26,0.62)', can ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.04)', 1.5);
@@ -1394,11 +1416,11 @@
     txt('русская рулетка с алкоголем · бой с mitols', 640, 178, F(22, 700), '#ffe0f0', 'center', 'rgba(10,3,12,0.85)', 5);
 
     const rules = [
-      'Сначала на подносе показывают три бутылки — это содержимое рюмок (перемешаны).',
-      'Хеллмот (+1), Хеллтекила (+5), Хеллспиритус (+9). Ты выбираешь рюмку — mitols пьёт одну из оставшихся.',
+      'Сначала на подносе три бутылки — это содержимое рюмок (перемешаны); внизу — бонус за стол.',
+      'Хеллмот (+1), Хеллтекила (+5), Хеллспиритус (+9). «Замена» меняет бутылки, «Играть» — к рюмкам.',
       `Предел опьянения: у тебя ${YOU_LIMIT}, у mitols — ${MITOLS_LIMIT}. Кто дойдёт до предела — выбывает.`,
       'За стол платят монетами: 1+1+1 — 10, 1+1+5 — 25, 5+5+1 — 39: чем крепче стол, тем больше.',
-      'Карты: «Проверка», «Охлаждение», «Рай и ад». «Замена» меняет бутылки. Каждый стакан даёт +1 карту.',
+      'Карты: «Проверка», «Охлаждение», «Рай и ад». Выбираешь рюмку — mitols пьёт одну из оставшихся.',
     ];
     fillRR(270, 428, 740, 152, 14, 'rgba(14,6,18,0.78)', 'rgba(255,150,210,0.35)', 1.5);
     rules.forEach((t, i) => txt(t, 640, 456 + i * 25, F(15.5, 600), '#f3dcf0', 'center'));
@@ -1497,8 +1519,13 @@
     if (S.scene === 'play') {
       drawReroll();
       drawPlayBtn();
-      drawCardDetail();
-      drawHand();
+      if (trayOnly) {
+        S.hits.cards = [];
+        drawBonusPanel();
+      } else {
+        drawCardDetail();
+        drawHand();
+      }
     } else {
       S.hits.cards = [];
       S.hits.reroll = null; S.hits.play = null;
@@ -1543,10 +1570,6 @@
     if (S.puke) S.puke.t += dt;
     if (S.scene === 'play' && S.phase === 'tray') {
       if (S.trayT < 1) S.trayT = Math.min(1, S.trayT + dt * 2.8);
-      else {
-        S.trayHold += dt;
-        if (S.trayHold >= TRAY_HOLD) toCards();
-      }
     } else S.trayT = 0;
     if (S.trayPulse > 0) S.trayPulse = Math.max(0, S.trayPulse - dt * 1.5);
     for (const g of S.glasses) {
@@ -1608,7 +1631,6 @@
       if (S.hoverBtn === '' && S.hoverCard < 0) {
         for (let i = 0; i < 3; i += 1) if (hit(p.x, p.y, S.hits.glasses[i])) S.hover = i;
       }
-      if (S.phase === 'tray') S.hoverBtn = 'tray';
     }
     const active = S.hover >= 0 || S.hoverCard >= 0 || S.hoverBtn;
     canvas.style.cursor = active ? 'pointer' : 'default';
@@ -1635,10 +1657,12 @@
       return;
     }
     if (hit(p.x, p.y, S.hits.music)) { toggleMusic(); return; }
-    if (S.phase === 'tray') { toCards(); return; }
     if (S.busy) return;
     if (hit(p.x, p.y, S.hits.reroll) && S.hits.reroll.active) { reroll(); return; }
-    if (hit(p.x, p.y, S.hits.play) && S.hits.play.active) { toChoose(); return; }
+    if (hit(p.x, p.y, S.hits.play) && S.hits.play.active) {
+      if (S.phase === 'tray') toCards(); else toChoose();
+      return;
+    }
     if (S.phase === 'cards') {
       for (const r of S.hits.cards) {
         if (!r.off && hit(p.x, p.y, r)) { playCard(r.idx); return; }
