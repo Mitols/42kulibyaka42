@@ -1378,7 +1378,7 @@
 
   // геометрия новой доски (картинка scoreboard.png 242×238, увеличена в 1.2 раза)
   const BRD = { x: 978, y: 82, w: 290, h: 286 };
-  const CHECK_BTN = { x: 1004, y: 288, w: 224, h: 68 };
+  const CHECK_BTN = { x: BRD.x, y: BRD.y + BRD.h + 10, w: BRD.w, h: 62 };
 
   function drawScoreboardFront() {
     const { x: bx, y: by, w: bw, h: bh } = BRD;
@@ -1466,6 +1466,8 @@
   }
 
   function drawDialog() {
+    // реплики сверху над персонажем отключены по просьбе; вернуть — убрать этот return
+    return;
     if (!S.dialog) return;
     const font = 'italic 600 19px "Segoe UI", "Roboto", Arial, sans-serif';
     const lines = wrapLines(S.dialog, 600, font).slice(0, 2);
