@@ -256,7 +256,7 @@
     floats: [], shake: 0, flash: 0, puke: null,
     over: null, overAt: 0, wins: 0, loses: 0,
     timers: [],
-    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, trickYes: null, trickNo: null, trickInfo: null, startBtn: null, settingsBtn: null, backBtn: null, confirmBtn: null, fsBtn: null, winBtn: null, soundBtn: null, volMaster: null, volMusic: null, volSfx: null, volDown: null, volUp: null },
+    hits: { glasses: [null, null, null], bottles: [null, null, null], cards: [], hand: null, checkHand: null, reroll: null, play: null, start: null, again: null, trickYes: null, trickNo: null, trickInfo: null, startBtn: null, settingsBtn: null, backBtn: null, confirmBtn: null, fsBtn: null, winBtn: null, soundBtn: null, volMaster: null, volMusic: null, volSfx: null },
   };
 
   try {
@@ -2086,7 +2086,7 @@
     drawSettingsBg();
     S.hits.backBtn = null; S.hits.confirmBtn = null; S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.soundBtn = null;
     S.hits.volMaster = null; S.hits.volSfx = null; S.hits.volMusic = null;
-    S.hits.volDown = null; S.hits.volUp = null; S.hits.checkHand = null; S.hits.reroll = null; S.hits.play = null;
+    S.hits.checkHand = null; S.hits.reroll = null; S.hits.play = null;
     ctxt('Настройки', 640, 116, 46, '#ffffff', 'center', 900, 0.8);
 
     const RH = 56, RW = 592;
@@ -2159,7 +2159,7 @@
       S.hits.start = null; S.hits.trickYes = null; S.hits.trickNo = null; S.hits.trickInfo = null;
       if (S.scene === 'title') {
         S.hits.fsBtn = null; S.hits.winBtn = null; S.hits.backBtn = null; S.hits.confirmBtn = null; S.hits.soundBtn = null;
-        S.hits.volMaster = null; S.hits.volMusic = null; S.hits.volSfx = null; S.hits.volDown = null; S.hits.volUp = null;
+        S.hits.volMaster = null; S.hits.volMusic = null; S.hits.volSfx = null;
         drawTitle();
       } else {
         S.hits.startBtn = null; S.hits.settingsBtn = null;
@@ -2390,6 +2390,7 @@
   }
 
   const VOL_SLOTS = ['masterVol', 'sfxVol', 'musicVol'];
+  const VOL_HIT = { masterVol: 'volMaster', sfxVol: 'volSfx', musicVol: 'volMusic' };
   const volFromX = (r, x) => clamp((x - r.x) / r.w, 0, 1);
   function volNudge(key, d) {
     setVolume(key, Math.round((S[key] + d) * 100) / 100);
@@ -2409,7 +2410,7 @@
     if (!S.visible || S.scene !== 'settings') return;
     const p = cpos(e);
     for (const key of VOL_SLOTS) {
-      const r = S.hits['vol' + key.slice(0, -3).replace('master', 'Master').replace('sfx', 'Sfx').replace('music', 'Music')];
+      const r = S.hits[VOL_HIT[key]];
       if (r && hit(p.x, p.y, r)) { S.dragKey = key; setVolume(key, volFromX(r, p.x)); return; }
     }
   });
@@ -2418,7 +2419,7 @@
     if (!S.visible) return;
     const p = cpos(e);
     if (S.dragKey && S.scene === 'settings') {
-      const r = S.hits['vol' + S.dragKey.slice(0, -3).replace('master', 'Master').replace('sfx', 'Sfx').replace('music', 'Music')];
+      const r = S.hits[VOL_HIT[S.dragKey]];
       if (r) setVolume(S.dragKey, volFromX(r, p.x));
       updateHover(p);
       return;
