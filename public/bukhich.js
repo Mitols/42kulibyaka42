@@ -1355,12 +1355,11 @@
     frame.addColorStop(1, '#170e11');
     fillRR(bx - 12, by - 12, bw + 24, bh + 24, 12, frame, 'rgba(255,190,130,0.35)', 2);
     fillRR(bx - 6, by - 6, bw + 12, bh + 12, 8, null, 'rgba(255,220,190,0.16)', 1.2);
-    fillRR(bx + 15, by + 8, 9, 196, 4, '#ff5cb0', 'rgba(255,200,230,0.75)', 1);
-    fillRR(bx + bw - 36, by + 8, 9, 196, 4, '#5fe05a', 'rgba(210,255,200,0.75)', 1);
     const panel = ctx.createLinearGradient(0, by, 0, by + bh);
     panel.addColorStop(0, '#170c12');
     panel.addColorStop(1, '#070406');
     fillRR(bx + 6, by + 6, bw - 12, bh - 12, 6, panel, 'rgba(255,220,200,0.16)', 1.2);
+    drawDrunkMeters();
     if (!b) { ctx.restore(); return; }
     txt(b.name, bx + bw / 2, by + 40, F(22, 800), '#ffe6c9', 'center');
     const valStr = b.value >= 0 ? 'Крепость: +' + b.value : 'Крепость: ' + signed(b.value);
@@ -1380,6 +1379,39 @@
   const BRD = { x: 978, y: 82, w: 290, h: 286 };
   const CHECK_BTN = { x: BRD.x, y: BRD.y + BRD.h + 10, w: BRD.w, h: 62 };
 
+  // вертикальные шкалы опьянения по краям доски: розовая — mitols, зелёная — ты.
+  // Заполняются снизу вверх: 0 — пусто, предел (42 / 16) — полная до верха.
+  function drawDrunkMeters() {
+    const { x: bx, y: by, w: bw } = BRD;
+    const top = by + 8, hgt = 196, wid = 9;
+    const bar = (x, frac, c1, c2, glow, track, edge) => {
+      const f = clamp(frac || 0, 0, 1);
+      fillRR(x, top, wid, hgt, 4, track, edge, 1);
+      // деления: риски через каждые 10% шкалы
+      for (let k = 1; k < 10; k += 1) {
+        const ty = top + hgt * k / 10;
+        ctx.fillStyle = 'rgba(8,4,10,0.35)';
+        ctx.fillRect(x + 2, Math.round(ty), wid - 4, 1);
+      }
+      const fh = Math.round(hgt * f);
+      if (fh <= 0) return;
+      ctx.save();
+      ctx.shadowColor = glow; ctx.shadowBlur = 12;
+      const g = ctx.createLinearGradient(0, top + hgt - fh, 0, top + hgt);
+      g.addColorStop(0, c1);
+      g.addColorStop(1, c2);
+      fillRR(x, top + hgt - fh, wid, fh, Math.min(4, fh / 2), g, 'rgba(255,255,255,0.6)', 1);
+      ctx.restore();
+      // яркая отметка уровня
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(x + 2, top + hgt - fh, wid - 4, 2);
+    };
+    const fm = S.mitols.limit ? S.mitols.drunk / S.mitols.limit : 0;
+    const fy = S.you.limit ? S.you.drunk / S.you.limit : 0;
+    bar(bx + 21, fm, '#ff9ad6', '#ff3f9c', 'rgba(224,80,165,0.95)', 'rgba(74,20,48,0.9)', 'rgba(255,150,205,0.35)');
+    bar(bx + bw - 42, fy, '#b6ffa6', '#3fd23a', 'rgba(87,194,74,0.95)', 'rgba(20,56,24,0.9)', 'rgba(160,255,150,0.35)');
+  }
+
   function drawScoreboardFront() {
     const { x: bx, y: by, w: bw, h: bh } = BRD;
     ctx.save();
@@ -1388,22 +1420,18 @@
     } else {
       fillRR(bx, by, bw, bh, 10, '#1a1114', 'rgba(255,190,130,0.35)', 2);
     }
-    // полосы по краям, как на старой доске: розовая со стороны mitols, зелёная со стороны игрока
-    ctx.save();
-    ctx.shadowColor = 'rgba(214,69,155,0.85)'; ctx.shadowBlur = 12;
-    fillRR(bx + 15, by + 8, 9, 196, 4, '#ff5cb0', 'rgba(255,200,230,0.75)', 1);
-    ctx.shadowColor = 'rgba(87,194,74,0.85)';
-    fillRR(bx + bw - 36, by + 8, 9, 196, 4, '#5fe05a', 'rgba(210,255,200,0.75)', 1);
-    ctx.restore();
+    // шкалы опьянения по краям: розовая со стороны mitols, зелёная со стороны игрока
+    drawDrunkMeters();
 
-    // центральный разделитель на дисплее
+    // центральный разделитель — ровно посередине между колонками (как в исходной доске)
+    const midX = bx + 127;
     const midY = by + 34, midH = bh * (156 / 238);
     const dg = ctx.createLinearGradient(0, midY, 0, midY + midH);
     dg.addColorStop(0, 'rgba(255,220,235,0.04)');
     dg.addColorStop(0.5, 'rgba(255,220,235,0.55)');
     dg.addColorStop(1, 'rgba(255,220,235,0.04)');
     ctx.fillStyle = dg;
-    ctx.fillRect(bx + bw / 2 - 1, midY, 2, midH);
+    ctx.fillRect(midX - 1, midY, 2, midH);
 
     const col = (cx, name, obj, color) => {
       txt(name, cx, by + 56, FS(19, 700), color, 'center', 'rgba(8,3,10,0.85)', 3);
@@ -1419,7 +1447,7 @@
       txt(String(obj.limit), cx, by + 184, FS(28, 700), '#f6efe4', 'center', 'rgba(8,3,10,0.85)', 3);
     };
     col(bx + 77, 'mitols', S.mitols, '#ff9ecf');
-    col(bx + bw - 117, 'Ты', S.you, '#9fe8a0');
+    col(bx + 177, 'Ты', S.you, '#9fe8a0');
 
     ctx.restore();
   }
