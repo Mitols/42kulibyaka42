@@ -6733,7 +6733,7 @@ const LS_RING = 'kulebaka_ring';
     wheel: { color: '#6366f1', sub: 'Крути колесо и выигрывай' },
     casino: { color: '#dc2626', sub: 'Рычаг и джекпот 777' },
     achievements: { color: '#eab308', sub: 'Награды за действия' },
-    bukhich: { color: '#470075', sub: '' },
+    bukhich: { color: '#b45309', sub: '' },
     admin: { color: '#14b8a6', sub: '' },
     about: { color: '#38bdf8', sub: 'Версия и статистика' },
   };
@@ -6745,7 +6745,6 @@ const LS_RING = 'kulebaka_ring';
       const meta = SETTINGS_TABS_META[tab.dataset.section]
         || (tab.id === 'logout' ? { color: '#ef4444', sub: 'Выйти из аккаунта' } : { color: '#64748b', sub: '' });
       const svg = tab.querySelector('svg');
-      const imgIc = tab.querySelector(':scope > img');
       const label = tab.querySelector(':scope > span');
       const tile = document.createElement('span');
       tile.className = 'settings-tile';
@@ -6754,8 +6753,6 @@ const LS_RING = 'kulebaka_ring';
         svg.setAttribute('width', '22');
         svg.setAttribute('height', '22');
         tile.appendChild(svg);
-      } else if (imgIc) {
-        tile.appendChild(imgIc);
       }
       const text = document.createElement('span');
       text.className = 'settings-tab-text';
