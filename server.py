@@ -74,6 +74,12 @@ ACHIEVEMENTS = {
     "first_group": {"title": "коллектив", "desc": "Создай первую группу"},
     "avatar_changed": {"title": "перевоплощение", "desc": "Смени аватарку"},
     "bio_written": {"title": "Автобиография", "desc": "Напиши описание в профиле"},
+    "bukhich_win": {"title": "алкоголик", "desc": "Выиграй в drunk god"},
+    "bukhich_lose": {"title": "потерянная душа", "desc": "Проиграй в drunk god"},
+    "bukhich_overdose": {"title": "передоз", "desc": "Проиграй, выпив Overkill"},
+    "bukhich_overkill": {"title": "Overkill", "desc": "Выиграй, заставив выпить Overkill mitols"},
+    "bukhich_broke": {"title": "без гроша", "desc": "Потрать все деньги в drunk god"},
+    "bukhich_milk": {"title": "эликсир силы", "desc": "Выпей Молоко"},
 }
 MIN_PASSWORD = 4
 MAX_PASSWORD = 128

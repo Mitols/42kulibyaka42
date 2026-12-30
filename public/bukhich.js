@@ -303,6 +303,11 @@
   }
   function clearTimers() { for (const id of S.timers) clearTimeout(id); S.timers = []; }
   function say(text) { S.dialog = text || ''; }
+  // достижение сайта: app.js слушает это событие и отправляет его на сервер
+  function unlockAch(id) {
+    try { window.dispatchEvent(new CustomEvent('bukhich-achievement', { detail: { id } })); } catch (e) { /* ignore */ }
+  }
+  function checkBroke() { if (S.coins <= 0) unlockAch('bukhich_broke'); }
   function react() { /* лицо mitols — исходный арт, без нарисованных эмоций */ }
   function float(text, x, y, color) {
     S.floats.push({ text, x, y, color, t0: S.now, dur: 1300 });
@@ -481,6 +486,7 @@
     if (S.scene !== 'play' || S.phase !== 'trick' || !S.offered) return;
     if (S.coins < S.trickCost) { say('Не хватает монет на замену трюка (' + S.trickCost + ').'); return; }
     S.coins -= S.trickCost * coinMul();
+    checkBroke();
     S.trickCost += TRICK_FIRST_COST;
     // новый трюк — другой, не из уже активных и не тот же самый
     let pool = TRICK_KEYS.filter((k) => S.tricks.indexOf(k) < 0 && k !== S.offered);
@@ -545,6 +551,7 @@
     if (hasTrick('tax')) {
       if (S.coins < TRICK_TAX) { say('Налог на трюки: нужны ' + TRICK_TAX + ' монет, чтобы разыграть карту.'); return; }
       S.coins -= TRICK_TAX;
+      checkBroke();
       float('−' + TRICK_TAX, 112, 100, '#ff9a9a');
     }
     if (id === 'check') {
@@ -764,6 +771,7 @@
       if (S.scene !== 'play') return;
       if (who === 'you') {
         // игрок пьёт как обычно
+        if (g.kind === 'milk') unlockAch('bukhich_milk');
         S.you.drunk = Math.max(0, S.you.drunk + raw);
         float(signed(raw), 1185, 205, raw >= 0 ? '#8fe9ff' : '#9fe8a0');
         if (hasTrick('decree') && raw > 0) {
@@ -876,6 +884,13 @@
   function finish(win, overkill) {
     S.phase = 'over';
     S.busy = false;
+    if (win) {
+      unlockAch('bukhich_win');
+      if (overkill) unlockAch('bukhich_overkill');
+    } else {
+      unlockAch('bukhich_lose');
+      if (overkill) unlockAch('bukhich_overdose');
+    }
     if (win) S.wins += 1; else S.loses += 1;
     S.over = {
       win: !!win,
@@ -896,6 +911,7 @@
       const cost = REROLL_COST * coinMul();
       if (S.coins < cost) { say('Не хватает монет на замену бутылок.'); return; }
       S.coins -= cost;
+      checkBroke();
       if (cost > REROLL_COST) float('−' + cost, 112, 100, '#ff9a9a');
     }
     S.rerollFree = false;

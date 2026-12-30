@@ -573,6 +573,12 @@ const LS_RING = 'kulebaka_ring';
     { id: 'first_group', icon: '👥', title: 'коллектив', desc: 'Создай первую группу' },
     { id: 'avatar_changed', icon: '🎭', title: 'перевоплощение', desc: 'Смени аватарку' },
     { id: 'bio_written', icon: '📝', title: 'Автобиография', desc: 'Напиши описание в профиле' },
+    { id: 'bukhich_win', icon: '🍻', title: 'алкоголик', desc: 'Выиграй в drunk god' },
+    { id: 'bukhich_lose', icon: '👻', title: 'потерянная душа', desc: 'Проиграй в drunk god' },
+    { id: 'bukhich_overdose', icon: '🤮', title: 'передоз', desc: 'Проиграй, выпив Overkill' },
+    { id: 'bukhich_overkill', icon: '💥', title: 'Overkill', desc: 'Выиграй, заставив выпить Overkill mitols' },
+    { id: 'bukhich_broke', icon: '💸', title: 'без гроша', desc: 'Потрать все деньги в drunk god' },
+    { id: 'bukhich_milk', icon: '🥛', title: 'эликсир силы', desc: 'Выпей Молоко' },
   ];
 
   const pendingAchievements = new Set();
@@ -661,6 +667,12 @@ const LS_RING = 'kulebaka_ring';
     pendingAchievements.add(id);
     if (!wsSend({ type: 'achievement-unlock', id })) pendingAchievements.delete(id);
   }
+
+  // достижения игры drunk god (bukhich.js)
+  window.addEventListener('bukhich-achievement', (e) => {
+    const id = e && e.detail && e.detail.id;
+    if (id) unlockAchievement(id);
+  });
 
   function onAchievementUnlocked(msg) {
     const def = achievementDef(msg && msg.id);
