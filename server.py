@@ -1052,7 +1052,7 @@ def award_achievement(entry, aid):
     return True
 
 
-MAX_NAME_BADGES = 5
+MAX_NAME_BADGES = 1
 
 
 def badges_list(entry):

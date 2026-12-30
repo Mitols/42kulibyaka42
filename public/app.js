@@ -591,7 +591,7 @@ const LS_RING = 'kulebaka_ring';
     return !!(state.achievements && Object.prototype.hasOwnProperty.call(state.achievements, id));
   }
 
-  const MAX_NAME_BADGES = 5;
+  const MAX_NAME_BADGES = 1;
 
   function sanitizeBadges(ids, earnedMap) {
     const own = earnedMap || state.achievements || {};
@@ -646,10 +646,8 @@ const LS_RING = 'kulebaka_ring';
     if (idx >= 0) {
       cur.splice(idx, 1);
     } else {
-      if (cur.length >= MAX_NAME_BADGES) {
-        showToast(`Рядом с ником можно показывать не больше ${MAX_NAME_BADGES} значков`);
-        return;
-      }
+      // рядом с ником — только один значок: новый заменяет прежний
+      if (cur.length >= MAX_NAME_BADGES) cur.length = 0;
       cur.push(id);
     }
     if (!state.ws || !wsSend({ type: 'set-badges', ids: cur })) {
