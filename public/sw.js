@@ -1,4 +1,4 @@
-const CACHE = 'kulebaka-shell-v65';
+const CACHE = 'kulebaka-shell-v66';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -19,6 +19,8 @@ self.addEventListener('fetch', (event) => {
   try { url = new URL(req.url); } catch (e) { return; }
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/api/') || url.pathname === '/ws' || url.pathname === '/health') return;
+  // видео (mp4) отдаём браузеру напрямую: частичные Range-ответы в CacheStorage класть нельзя
+  if (url.pathname.endsWith('.mp4')) return;
   event.respondWith(
     fetch(req)
       .then((resp) => {

@@ -237,9 +237,10 @@
 
   // ------------------------------------------------------------ состояние
   const S = {
-    scene: 'title', // menu | settings | play | over
+    scene: 'title', // menu | settings | play | over | video
     setFrom: '', // откуда открыты настройки: title | play | over
-    phase: 'cards', // tray | cards | aim | anim | puke | over
+    video: null, // { key } — проигрывается сейчас: intro | prologue | win | lose
+    phase: 'cards', // tray | cards | aim | anim | puke | over | video
     visible: false, raf: 0, last: 0, now: 0,
     level: 1, round: 1, turn: 1, coins: START_COINS,
     you: { drunk: 0, limit: YOU_LIMIT },
@@ -404,6 +405,7 @@
   }
 
   function startGame() {
+    if (vidCur) { try { vidCur.el.pause(); } catch (e) { /* ignore */ } vidCur = null; S.video = null; }
     clearTimers();
     S.coins = START_COINS;
     S.round = 1; S.turn = 1;
@@ -873,10 +875,8 @@
   }
 
   function finish(win, overkill) {
-    S.scene = 'over';
     S.phase = 'over';
     S.busy = false;
-    S.overAt = S.now;
     if (win) S.wins += 1; else S.loses += 1;
     S.over = {
       win: !!win,
@@ -886,7 +886,8 @@
         ? 'mitols перебрал и выбыл из-за стола.'
         : 'Ты перебрал и выбыл из-за стола. mitols остался доволен.',
     };
-    if (win) sfx.win(); else sfx.lose();
+    // концовка: сначала видео выигрыша/проигрыша, потом экран итогов
+    playVideo(win ? 'win' : 'lose', 'over');
   }
 
   function reroll() {
@@ -2146,6 +2147,7 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.clearRect(0, 0, W, H);
+    if (S.scene === 'video') { drawVideoFrame(); return; }
     ctx.save();
     if (S.shake > 0) {
       const k = S.shake * 8;
@@ -2259,13 +2261,120 @@
     try { bgm.pause(); } catch (e) { /* ignore */ }
   }
   function musicKick() {
-    if (S.visible && S.musicOn && bgm.paused) musicStart();
+    if (S.visible && S.musicOn && S.scene !== 'video' && bgm.paused) musicStart();
   }
   function toggleMusic() {
     S.musicOn = !S.musicOn;
     try { localStorage.setItem(MUSIC_KEY, S.musicOn ? '1' : '0'); } catch (e) { /* ignore */ }
     applyMusicGain();
-    if (S.musicOn) { if (S.visible) musicStart(); sfx.click(); } else musicStop();
+    if (vidCur) { try { vidCur.el.muted = !S.musicOn; vidCur.el.volume = clamp(S.musicOn ? S.masterVol : 0, 0, 1); } catch (e) { /* ignore */ } }
+    if (S.musicOn) { if (S.visible && S.scene !== 'video') musicStart(); sfx.click(); } else musicStop();
+  }
+
+  // ------------------------------------------------------------ видео (интро, вступление, финалы)
+  // Кнопка «Пропустить» вшита в кадр видео; ниже — её область в координатах холста 1280×720
+  const VIDEOS = {
+    intro: { src: 'media/bukhich/intro.mp4?v=1', skip: { x: 1078, y: 618, w: 172, h: 58 } },
+    prologue: { src: 'media/bukhich/prologue.mp4?v=1', skip: { x: 1090, y: 620, w: 156, h: 54 } },
+    win: { src: 'media/bukhich/win.mp4?v=1', skip: { x: 1006, y: 558, w: 150, h: 54 } },
+    lose: { src: 'media/bukhich/lose.mp4?v=1', skip: { x: 1040, y: 614, w: 160, h: 54 } },
+  };
+  const vids = {};
+  let vidCur = null; // { key, after, el }
+
+  function getVid(key) {
+    if (vids[key]) return vids[key];
+    const v = document.createElement('video');
+    v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.preload = 'auto';
+    v.src = VIDEOS[key].src;
+    v.addEventListener('ended', () => { if (vidCur && vidCur.el === v) endVideo(); });
+    v.addEventListener('error', () => { if (vidCur && vidCur.el === v) endVideo(); });
+    vids[key] = v;
+    return v;
+  }
+  function vidApplyVol(v) {
+    try { v.volume = clamp(S.musicOn ? S.masterVol : 0, 0, 1); v.muted = !S.musicOn; } catch (e) { /* ignore */ }
+  }
+  function resumeVideo() {
+    if (!vidCur) return;
+    vidApplyVol(vidCur.el);
+    const p = vidCur.el.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+  // playVideo: интро/вступление/финал; after — что делать после: 'title' | 'start' | 'over'
+  function playVideo(key, after) {
+    const cfg = VIDEOS[key];
+    if (!cfg) return;
+    clearTimers();
+    if (vidCur) { try { vidCur.el.pause(); } catch (e) { /* ignore */ } }
+    musicStop();
+    const v = getVid(key);
+    vidCur = { key, after: after || 'title', el: v };
+    S.scene = 'video';
+    S.phase = 'video';
+    S.video = { key };
+    S.hover = -1; S.hoverCard = -1; S.hoverBtn = ''; S.hoverBottle = -1; S.hoverGlass = -1; S.busy = false;
+    try { v.currentTime = 0; } catch (e) { /* ignore */ }
+    vidApplyVol(v);
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {
+      if (!vidCur || vidCur.el !== v) return;
+      // автозапуск со звуком запрещён — пробуем без звука
+      try {
+        v.muted = true;
+        const p2 = v.play();
+        if (p2 && p2.catch) p2.catch(() => { if (vidCur && vidCur.el === v) endVideo(); });
+      } catch (e) { if (vidCur && vidCur.el === v) endVideo(); }
+    });
+    // прогрев следующих роликов
+    if (key === 'intro') getVid('prologue');
+    else if (key === 'prologue') { getVid('win'); getVid('lose'); }
+    render();
+  }
+  function endVideo() {
+    if (S.scene !== 'video' || !vidCur) return;
+    const after = vidCur.after;
+    try { vidCur.el.pause(); } catch (e) { /* ignore */ }
+    vidCur = null;
+    S.video = null;
+    if (after === 'start') {
+      startGame();
+    } else if (after === 'over') {
+      S.scene = 'over';
+      S.phase = 'over';
+      S.overAt = S.now;
+      if (S.over && S.over.win) sfx.win(); else sfx.lose();
+      S.hoverBtn = '';
+    } else {
+      S.scene = 'title';
+      S.hoverBtn = '';
+    }
+    if (S.visible && S.musicOn) musicStart();
+    render();
+  }
+  function skipVideo() {
+    if (S.scene === 'video' && vidCur) { sfx.click(); endVideo(); }
+  }
+  // вход на вкладку: сначала интро, после него — меню
+  function startIntro() { playVideo('intro', 'title'); }
+  // «Начать игру»: сначала вступление, после него — игра
+  function startPrologue() { playVideo('prologue', 'start'); }
+
+  function drawVideoFrame() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    const cur = vidCur;
+    if (!cur) return;
+    const v = cur.el;
+    if (v.readyState >= 2 && v.videoWidth) {
+      ctx.drawImage(v, 0, 0, W, H);
+    } else {
+      txt('Загрузка…', W / 2, H / 2 + 8, F(26, 700), '#d9bce6', 'center');
+    }
+    const cfg = VIDEOS[cur.key];
+    if (cfg && S.hoverBtn === 'skip') fillRR(cfg.skip.x, cfg.skip.y, cfg.skip.w, cfg.skip.h, 8, null, 'rgba(255,255,255,0.55)', 2);
   }
 
   // ------------------------------------------------------------ цикл
@@ -2307,10 +2416,13 @@
     S.visible = true;
     S.last = 0;
     if (!S.raf) S.raf = requestAnimationFrame(loop);
+    if (S.scene === 'video' && vidCur) { resumeVideo(); return; }
+    if (S.scene === 'title') { startIntro(); return; }
     if (S.musicOn) musicStart();
   }
   function hide() {
     S.visible = false;
+    if (S.scene === 'video' && vidCur) { try { vidCur.el.pause(); } catch (e) { /* ignore */ } }
     if (S.scene === 'settings') { S.scene = (S.setFrom === 'play' || S.setFrom === 'over') ? S.setFrom : 'title'; S.setFrom = ''; }
     S.hover = -1; S.hoverCard = -1; S.hoverBtn = ''; S.hoverBottle = -1; S.flipT = 0;
     musicStop();
@@ -2333,7 +2445,10 @@
     S.hoverBtn = '';
     S.hoverBottle = -1;
     S.hoverGlass = -1;
-    if (S.scene === 'title') {
+    if (S.scene === 'video') {
+      const cur = vidCur ? VIDEOS[vidCur.key] : null;
+      if (cur && hit(p.x, p.y, cur.skip)) S.hoverBtn = 'skip';
+    } else if (S.scene === 'title') {
       if (hit(p.x, p.y, S.hits.startBtn)) S.hoverBtn = 'startBtn';
       else if (hit(p.x, p.y, S.hits.settingsBtn)) S.hoverBtn = 'settingsBtn';
     } else if (S.scene === 'settings') {
@@ -2426,8 +2541,13 @@
     if (!S.visible) return;
     musicKick();
     const p = cpos(e);
+    if (S.scene === 'video') {
+      const cur = vidCur ? VIDEOS[vidCur.key] : null;
+      if (cur && hit(p.x, p.y, cur.skip)) skipVideo();
+      return;
+    }
     if (S.scene === 'title') {
-      if (hit(p.x, p.y, S.hits.startBtn)) { sfx.click(); startGame(); }
+      if (hit(p.x, p.y, S.hits.startBtn)) { sfx.click(); startPrologue(); }
       else if (hit(p.x, p.y, S.hits.settingsBtn)) { sfx.click(); S.setFrom = 'title'; S.scene = 'settings'; S.hoverBtn = ''; }
       return;
     }
@@ -2446,7 +2566,7 @@
       return;
     }
     if (S.scene === 'over') {
-      if (hit(p.x, p.y, S.hits.again) && S.now - S.overAt > 250) startGame();
+      if (hit(p.x, p.y, S.hits.again) && S.now - S.overAt > 250) startPrologue();
       return;
     }
     if (hit(p.x, p.y, S.hits.settingsGame)) { sfx.click(); S.setFrom = 'play'; S.scene = 'settings'; S.hoverBtn = ''; return; }
@@ -2483,14 +2603,18 @@
   window.addEventListener('keydown', (e) => {
     if (!S.visible) return;
     const k = e.key;
-    // в меню и настройках Бухича клавиши не должны закрывать окно настроек приложения
-    if ((S.scene === 'title' || S.scene === 'settings') && (k === 'Escape' || k === 'Backspace' || k === 'Enter' || k === ' ')) {
+    // в меню, настройках и на видео Бухича клавиши не должны закрывать окно настроек приложения
+    if ((S.scene === 'title' || S.scene === 'settings' || S.scene === 'video') && (k === 'Escape' || k === 'Backspace' || k === 'Enter' || k === ' ')) {
       e.stopPropagation();
       if (e.stopImmediatePropagation) e.stopImmediatePropagation();
     }
     musicKick();
+    if (S.scene === 'video') {
+      if (k === 'Escape' || k === 'Backspace' || k === 'Enter' || k === ' ') { e.preventDefault(); skipVideo(); }
+      return;
+    }
     if (S.scene === 'title') {
-      if (k === 'Enter' || k === ' ') { e.preventDefault(); startGame(); }
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); startPrologue(); }
       return;
     }
     if (S.scene === 'settings') {
@@ -2499,7 +2623,7 @@
       return;
     }
     if (S.scene === 'over') {
-      if ((k === 'Enter' || k === ' ') && S.now - S.overAt > 350) { e.preventDefault(); startGame(); }
+      if ((k === 'Enter' || k === ' ') && S.now - S.overAt > 350) { e.preventDefault(); startPrologue(); }
       return;
     }
     if (S.phase === 'trick') {
@@ -2570,11 +2694,13 @@
     offerTrick,
     toggleMusic,
     show, hide, setVisible,
+    playVideo, skipVideo, startIntro, startPrologue,
+    videoState: () => (vidCur ? { key: vidCur.key, after: vidCur.after, t: vidCur.el.currentTime, d: vidCur.el.duration || 0, paused: vidCur.el.paused, ready: vidCur.el.readyState, w: vidCur.el.videoWidth } : null),
     restart: startGame,
     toggleFullscreen: toggleFs,
     musicState: () => ({ on: S.musicOn, masterVol: S.masterVol, vol: S.musicVol, sfxVol: S.sfxVol, gain: bgm.volume, paused: bgm.paused, ready: bgm.readyState, src: bgm.currentSrc, t: bgm.currentTime }),
     setVolume,
-    toMenu: () => { S.scene = 'title'; S.setFrom = ''; },
+    toMenu: () => { if (vidCur) { try { vidCur.el.pause(); } catch (e) { /* ignore */ } vidCur = null; S.video = null; } S.scene = 'title'; S.setFrom = ''; },
     openSettings: () => { if (S.scene === 'title' || S.scene === 'settings') { S.setFrom = 'title'; S.scene = 'settings'; } },
     closeSettings: settingsBack,
     confirmSettings: settingsConfirm,
