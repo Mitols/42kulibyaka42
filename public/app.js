@@ -8715,7 +8715,7 @@ const LS_RING = 'kulebaka_ring';
   // ------------------------------------------------------------------ Казинак
   const SLOT_SYMBOLS = ['🍒', '🍋', '🍉', '🍍', '🍓', '7', '🔔', '💎'];
   const SLOT_FRUITS = ['🍒', '🍋', '🍉', '🍍', '🍓'];
-  const SLOT_JACKPOT_CHANCE = 0.001;
+  const SLOT_JACKPOT_CHANCE = 0.003;
   const SLOT_FRUIT_WIN_CHANCE = 0.12;
   const SLOT_BELL_CHANCE = 0.03;
   const SLOT_DIAMOND_CHANCE = 0.006;
