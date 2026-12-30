@@ -2276,7 +2276,7 @@
     intro: { src: 'media/bukhich/intro.mp4?v=1', skip: { x: 1078, y: 618, w: 172, h: 58 } },
     prologue: { src: 'media/bukhich/prologue.mp4?v=1', skip: { x: 1090, y: 620, w: 156, h: 54 } },
     win: { src: 'media/bukhich/win.mp4?v=1', skip: { x: 1006, y: 558, w: 150, h: 54 } },
-    lose: { src: 'media/bukhich/lose.mp4?v=1', skip: { x: 1040, y: 614, w: 160, h: 54 } },
+    lose: { src: 'media/bukhich/lose.mp4?v=2', skip: { x: 1018, y: 605, w: 184, h: 60 } },
   };
   const vids = {};
   let vidCur = null; // { key, after, el }
