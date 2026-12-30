@@ -208,7 +208,7 @@
     limit: { name: 'Ограничение', desc: 'Запрещает играть некоторые карты.' },
     tax: { name: 'Налог на трюки', desc: 'Тратятся 100 монет при розыгрыше карты.' },
     sudden: { name: 'Внезапная смерть', desc: 'Среди бутылок остаются только напитки крепостью 5 и выше.' },
-    decree: { name: 'Указ демона', desc: 'Опьянение mitols снижается на крепость выпитого тобой напитка. В меню появляется Хеллспиритус.' },
+    decree: { name: 'Указ демона', desc: 'Когда mitols выпивает напиток, его опьянение снижается на крепость этого напитка. В меню появляется Хеллспиритус.' },
   };
   const TRICK_KEYS = Object.keys(TRICKS);
   const TRICK_EVERY = 3;          // каждые 3 рюмки mitols
@@ -774,27 +774,30 @@
         if (g.kind === 'milk') unlockAch('bukhich_milk');
         S.you.drunk = Math.max(0, S.you.drunk + raw);
         float(signed(raw), 1185, 205, raw >= 0 ? '#8fe9ff' : '#9fe8a0');
-        if (hasTrick('decree') && raw > 0) {
-          // «Указ демона»: опьянение снижается только у mitols — на крепость выпитого тобой напитка
-          S.mitols.drunk = Math.max(0, S.mitols.drunk - raw);
-          float('−' + raw, 1085, 165, '#9fe8a0');
-        }
         sfx.gulp();
         S.flash = Math.min(0.55, 0.1 + Math.abs(raw) * 0.035);
         // карта даётся за то, какой тип выпивки выпит
         const got = giveCardsFor(g.kind);
         let msg = `Ты выпиваешь ${drinkName(g)} (${signed(raw)}). Твоё опьянение: ${S.you.drunk}/${S.you.limit}.`;
-        if (hasTrick('decree') && raw > 0) msg += ` «Указ демона» снижает опьянение mitols на ${raw}: ${S.mitols.drunk}/${S.mitols.limit}.`;
         if (got.length) msg += ' Получено: ' + got.map((id) => '«' + CARDS[id].name + '»').join(', ') + '.';
         say(msg);
         if (raw < 0) react('angry', 1800);
         else if (raw >= 5) react('happy', 2000);
         else react('grin', 1500);
       } else {
-        S.mitols.drunk = Math.max(0, S.mitols.drunk + raw);
+        const decreeOn = hasTrick('decree') && raw > 0;
+        if (decreeOn) {
+          // «Указ демона»: когда mitols выпивает напиток, его опьянение снижается на крепость этого напитка
+          S.mitols.drunk = Math.max(0, S.mitols.drunk - raw);
+          float('−' + raw, 1085, 165, '#9fe8a0');
+        } else {
+          S.mitols.drunk = Math.max(0, S.mitols.drunk + raw);
+          float(signed(raw), 1085, 165, raw >= 0 ? '#ff7ab8' : '#9fe8a0');
+        }
         S.drinkCount += 1; // строго одна рюмка = +1 к прогрессу: трюк каждые 3 рюмки mitols
-        float(signed(raw), 1085, 165, raw >= 0 ? '#ff7ab8' : '#9fe8a0');
-        say(`mitols выпивает ${drinkName(g)} (${signed(raw)}). Его опьянение: ${S.mitols.drunk}/${S.mitols.limit}.`);
+        say(decreeOn
+          ? `mitols выпивает ${drinkName(g)} (${signed(raw)}). «Указ демона» снижает его опьянение на ${raw}: ${S.mitols.drunk}/${S.mitols.limit}.`
+          : `mitols выпивает ${drinkName(g)} (${signed(raw)}). Его опьянение: ${S.mitols.drunk}/${S.mitols.limit}.`);
         sfx.gulp();
         if (raw < 0) react('angry', 1800);
         else if (raw >= 5) react('shock', 1900);
