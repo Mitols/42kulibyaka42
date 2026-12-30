@@ -208,7 +208,7 @@
     limit: { name: 'Ограничение', desc: 'Запрещает играть некоторые карты.' },
     tax: { name: 'Налог на трюки', desc: 'Тратятся 100 монет при розыгрыше карты.' },
     sudden: { name: 'Внезапная смерть', desc: 'Среди бутылок остаются только напитки крепостью 5 и выше.' },
-    decree: { name: 'Указ демона', desc: 'Опьянение mitols снижается на крепость выпитого напитка. В меню появляется Хеллспиритус.' },
+    decree: { name: 'Указ демона', desc: 'Опьянение mitols снижается на крепость выпитого тобой напитка. В меню появляется Хеллспиритус.' },
   };
   const TRICK_KEYS = Object.keys(TRICKS);
   const TRICK_EVERY = 3;          // каждые 3 рюмки mitols
@@ -763,21 +763,20 @@
     after(520, () => {
       if (S.scene !== 'play') return;
       if (who === 'you') {
+        // игрок пьёт как обычно
+        S.you.drunk = Math.max(0, S.you.drunk + raw);
+        float(signed(raw), 1185, 205, raw >= 0 ? '#8fe9ff' : '#9fe8a0');
         if (hasTrick('decree') && raw > 0) {
-          // «Указ демона»: опьянение mitols снижается на крепость выпитого напитка
-          S.you.drunk = Math.max(0, S.you.drunk - raw);
-          float('−' + raw, 1185, 205, '#9fe8a0');
-        } else {
-          S.you.drunk = Math.max(0, S.you.drunk + raw);
-          float(signed(raw), 1185, 205, raw >= 0 ? '#8fe9ff' : '#9fe8a0');
+          // «Указ демона»: опьянение снижается только у mitols — на крепость выпитого тобой напитка
+          S.mitols.drunk = Math.max(0, S.mitols.drunk - raw);
+          float('−' + raw, 1085, 165, '#9fe8a0');
         }
         sfx.gulp();
         S.flash = Math.min(0.55, 0.1 + Math.abs(raw) * 0.035);
         // карта даётся за то, какой тип выпивки выпит
         const got = giveCardsFor(g.kind);
-        let msg = hasTrick('decree') && raw > 0
-          ? `Ты выпиваешь ${drinkName(g)} (${signed(raw)}), но «Указ демона» снижает опьянение на ${raw}: ${S.you.drunk}/${S.you.limit}.`
-          : `Ты выпиваешь ${drinkName(g)} (${signed(raw)}). Твоё опьянение: ${S.you.drunk}/${S.you.limit}.`;
+        let msg = `Ты выпиваешь ${drinkName(g)} (${signed(raw)}). Твоё опьянение: ${S.you.drunk}/${S.you.limit}.`;
+        if (hasTrick('decree') && raw > 0) msg += ` «Указ демона» снижает опьянение mitols на ${raw}: ${S.mitols.drunk}/${S.mitols.limit}.`;
         if (got.length) msg += ' Получено: ' + got.map((id) => '«' + CARDS[id].name + '»').join(', ') + '.';
         say(msg);
         if (raw < 0) react('angry', 1800);
