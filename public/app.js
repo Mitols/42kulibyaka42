@@ -1922,7 +1922,7 @@ const LS_RING = 'kulebaka_ring';
     state.chessGames = new Map((msg.chessGames || []).map((g) => [g.id, g]));
     state.isAdmin = !!msg.admin;
     if (els.adminTab) els.adminTab.hidden = !state.isAdmin;
-    if (els.bukhichTab) els.bukhichTab.hidden = !state.isAdmin;
+    if (els.bukhichTab) els.bukhichTab.hidden = false;
     if (els.slotAdmin777) els.slotAdmin777.hidden = !state.isAdmin;
     if (els.slotAdminBtns) els.slotAdminBtns.hidden = !state.isAdmin;
     if (!state.isAdmin) adminReset();
@@ -6515,7 +6515,6 @@ const LS_RING = 'kulebaka_ring';
     state.adminDialogsList = [];
     state.adminThread = null;
     if (els.adminTab && !state.isAdmin) els.adminTab.hidden = true;
-    if (els.bukhichTab && !state.isAdmin) els.bukhichTab.hidden = true;
     if (els.slotAdmin777 && !state.isAdmin) els.slotAdmin777.hidden = true;
     if (els.slotAdminBtns && !state.isAdmin) els.slotAdminBtns.hidden = true;
     renderAdminAll();
@@ -6783,8 +6782,8 @@ const LS_RING = 'kulebaka_ring';
   }
 
   function setSettingsSection(section) {
-    const allowed = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'achievements', 'about'];
-    if (state.isAdmin) allowed.push('admin', 'bukhich');
+    const allowed = ['profile', 'appearance', 'notifications', 'sound', 'security', 'calls', 'chess', 'wheel', 'casino', 'bukhich', 'achievements', 'about'];
+    if (state.isAdmin) allowed.push('admin');
     const sec = allowed.includes(section) ? section : 'profile';
     state.settingsSection = sec;
     els.settingsTabs.forEach((t) => t.classList.toggle('active', t.dataset.section === sec));
